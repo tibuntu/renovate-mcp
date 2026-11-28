@@ -218,7 +218,7 @@ describe("previewCustomManager (jsonata branch — end-to-end)", () => {
     });
   });
 
-  it("numeric value stringification: number flows through template as string", async () => {
+  it("non-string dep field fails Renovate's schema: the expression yields no deps, with a warning", async () => {
     await writeFile(
       path.join(repo, "data.json"),
       JSON.stringify({ x: 1 }),
@@ -229,15 +229,17 @@ describe("previewCustomManager (jsonata branch — end-to-end)", () => {
       managerFilePatterns: ["/^data\\.json$/"],
       matchStrings: [
         '{ "depName": "foo", "currentValue": 1.2, "datasource": "npm" }',
+        '{ "depName": "bar", "currentValue": "2.0.0", "datasource": "npm" }',
       ],
-      currentValueTemplate: "{{currentValue}}-pinned",
     });
-    expect(result.warnings).toEqual([]);
-    expect(result.extractedDeps).toHaveLength(1);
-    expect(result.extractedDeps[0]?.currentValue).toBe("1.2-pinned");
+    expect(result.warnings).toEqual([
+      'data.json: matchStrings[0] JSONata result failed Renovate\'s schema check: "currentValue" must be a string (got number). Renovate skips every result of this expression; project the value as a string (e.g. `$string(version)`). No deps extracted from this expression.',
+    ]);
+    // The other expression is unaffected.
+    expect(result.extractedDeps.map((d) => d.depName)).toEqual(["bar"]);
   });
 
-  it("numeric value stringification: direct read path coerces to string", async () => {
+  it("null dep field fails Renovate's schema too", async () => {
     await writeFile(
       path.join(repo, "data.json"),
       JSON.stringify({ x: 1 }),
@@ -247,11 +249,34 @@ describe("previewCustomManager (jsonata branch — end-to-end)", () => {
       fileFormat: "json",
       managerFilePatterns: ["/^data\\.json$/"],
       matchStrings: [
-        '{ "depName": "foo", "currentValue": 1.2, "datasource": "npm" }',
+        '[{ "depName": "foo", "currentValue": "1.0.0", "datasource": "npm" }, { "depName": "bar", "currentValue": "1.0.0", "datasource": "npm", "versioning": null }]',
       ],
     });
-    expect(result.warnings).toEqual([]);
-    expect(result.extractedDeps[0]?.currentValue).toBe("1.2");
+    expect(result.extractedDeps).toEqual([]);
+    expect(result.warnings).toEqual([
+      expect.stringContaining('"versioning" must be a string (got null)'),
+    ]);
+  });
+
+  it("templates see only dep fields: a non-dep key renders empty, as in Renovate", async () => {
+    await writeFile(
+      path.join(repo, "data.json"),
+      JSON.stringify({ x: 1 }),
+    );
+    const result = await previewCustomManager(repo, {
+      customType: "jsonata",
+      fileFormat: "json",
+      managerFilePatterns: ["/^data\\.json$/"],
+      matchStrings: ['{ "n": "foo", "currentValue": "1.0.0" }'],
+      depNameTemplate: "{{n}}",
+      datasourceTemplate: "npm",
+    });
+    // Renovate strips `n` before templating, so depName is "" and the
+    // validity check drops the dep.
+    expect(result.extractedDeps).toEqual([]);
+    expect(result.warnings).toEqual([
+      expect.stringContaining("1 extracted dep(s) discarded"),
+    ]);
   });
 
   it("object/array values are skipped from the groups bag (no [object Object])", async () => {
