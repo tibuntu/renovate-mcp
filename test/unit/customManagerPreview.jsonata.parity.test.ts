@@ -214,28 +214,9 @@ describe("customManagerPreview jsonata parity against Renovate's extractPackageF
     });
   });
 
-  it("template-overlay numeric-stringification: documented divergence from oracle", async () => {
-    // The oracle (Renovate) drops dependencies whose `currentValue` is not a
-    // non-empty string at `checkIsValidDependency` (see
-    // `renovate/dist/modules/manager/custom/utils.js` — `isValidDependency`
-    // checks `isNonEmptyStringAndNotWhitespace(currentValue)`). When a JSONata
-    // expression yields a numeric `currentValue: 1.2`, Renovate's createDependency
-    // populates the dep with a number, isValidDependency rejects it, and
-    // extractPackageFile returns null.
-    //
-    // Our preview, in contrast, stringifies numeric values at the
-    // `stringifyGroups` boundary (see `src/lib/customManagerPreview.ts`) so the
-    // template substitution path stays sane. This produces a stringified value
-    // BEFORE any validation gate would have run.
-    //
-    // This is an intentional divergence: the preview tool's job is to surface
-    // what the user's expression yielded, with friendly stringification so
-    // {{currentValue}}-pinned doesn't render "[object Object]"-style garbage.
-    // The user is expected to run `dry_run` afterwards for the production
-    // pipeline's full-fidelity validation (which Renovate runs end-to-end).
-    //
-    // We assert OUR behavior and confirm the oracle's null return, surfacing
-    // the divergence in the test record rather than hiding it.
+  it("non-string dep field: both reject the expression's results (QueryResultZod)", async () => {
+    // Renovate's `QueryResultZod` (jsonata/schema.js) accepts only string dep
+    // fields; a numeric `currentValue` fails the whole expression's result.
     const destName = "data.json";
     await writeFile(path.join(repo, destName), JSON.stringify({}));
 
@@ -258,13 +239,29 @@ describe("customManagerPreview jsonata parity against Renovate's extractPackageF
       currentValueTemplate: "{{currentValue}}-pinned",
     });
 
-    // Our behavior: numeric coerced to string, then template substituted.
-    expect(ourPreview.warnings).toEqual([]);
-    expect(ourPreview.extractedDeps).toHaveLength(1);
-    expect(ourPreview.extractedDeps[0]?.currentValue).toBe("1.2-pinned");
+    expect(ourPreview.extractedDeps).toEqual([]);
+    expect(ourPreview.warnings).toEqual([
+      expect.stringContaining('"currentValue" must be a string (got number)'),
+    ]);
+    expect(renovateResult).toBeNull();
+  });
 
-    // Oracle behavior: dep dropped at validation. Documented, not asserted as
-    // a parity equality — the divergence is the point.
+  it("templates see only dep fields: both drop a dep named from a non-dep key", async () => {
+    const destName = "data.json";
+    await writeFile(path.join(repo, destName), JSON.stringify({}));
+    const config = {
+      customType: "jsonata" as const,
+      fileFormat: "json" as const,
+      matchStrings: ["{ 'n': 'foo', 'currentValue': '1.0.0' }"],
+      depNameTemplate: "{{n}}",
+      datasourceTemplate: "npm",
+    };
+    const ourPreview = await previewCustomManager(repo, {
+      ...config,
+      managerFilePatterns: ["/^data\\.json$/"],
+    });
+    const renovateResult = await oracle(JSON.stringify({}), destName, config);
+    expect(ourPreview.extractedDeps).toEqual([]);
     expect(renovateResult).toBeNull();
   });
 

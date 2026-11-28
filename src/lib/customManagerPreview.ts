@@ -461,6 +461,12 @@ async function previewJsonataManager(
         );
         continue;
       }
+      if (normalized.kind === "schema-error") {
+        warnings.push(
+          `${rel}: matchStrings[${i}] JSONata result failed Renovate's schema check: "${normalized.field}" must be a string (got ${normalized.actualType}). Renovate skips every result of this expression; project the value as a string (e.g. \`$string(version)\`). No deps extracted from this expression.`,
+        );
+        continue;
+      }
       for (const obj of normalized.objects) {
         fileDeps.push(buildJsonataDep(rel, obj, manager));
       }
@@ -486,14 +492,35 @@ async function previewJsonataManager(
  * would extract zero deps from us and one from Renovate — a parity bug.
  * null / undefined / empty array are silent (Renovate logs a debug-only
  * "no matches" message; we mirror by not surfacing a warning).
+ *
+ * Each object must also pass `DepObject`: every key in
+ * `JSONATA_DEP_OBJECT_KEYS` is optional but, when present, must be a string
+ * (null, numbers, objects all fail, failing the whole expression's result).
+ * Unknown keys are stripped, as zod's `z.object` does, so templates only ever
+ * see dep fields.
  */
+const JSONATA_DEP_OBJECT_KEYS = [
+  "currentValue",
+  "datasource",
+  "depName",
+  "packageName",
+  "currentDigest",
+  "versioning",
+  "depType",
+  "registryUrl",
+  "extractVersion",
+  "indentation",
+] as const;
+
 function normalizeJsonataResult(
   result: unknown,
 ):
   | { kind: "empty" }
-  | { kind: "deps"; objects: Record<string, unknown>[] }
-  | { kind: "shape-error"; actualShape: string } {
+  | { kind: "deps"; objects: Record<string, string>[] }
+  | { kind: "shape-error"; actualShape: string }
+  | { kind: "schema-error"; field: string; actualType: string } {
   if (result === null || result === undefined) return { kind: "empty" };
+  let entries: unknown[];
   if (Array.isArray(result)) {
     if (result.length === 0) return { kind: "empty" };
     for (const entry of result) {
@@ -501,63 +528,51 @@ function normalizeJsonataResult(
         return { kind: "shape-error", actualShape: "array of non-object" };
       }
     }
-    return { kind: "deps", objects: result as Record<string, unknown>[] };
-  }
-  if (typeof result === "object") {
+    entries = result;
+  } else if (typeof result === "object") {
     // Bare-object wrap — parity with Renovate's QueryResultZod transform.
-    return { kind: "deps", objects: [result as Record<string, unknown>] };
+    entries = [result];
+  } else {
+    return { kind: "shape-error", actualShape: `typeof === '${typeof result}'` };
   }
-  return { kind: "shape-error", actualShape: `typeof === '${typeof result}'` };
-}
-
-/**
- * `applyTemplate` requires `Record<string, string>` to keep its return type
- * honest (no `[object Object]` leaking into substitutions and no `undefined`
- * stringification). JSONata results can carry arbitrary value types — numbers,
- * booleans, nested objects, arrays, null. We normalize before substitution:
- *   - string → kept as-is
- *   - number / boolean → coerced via `String(v)` (numeric `currentValue: 1.2`
- *     becomes `"1.2"`, load-bearing for users who project versions as numbers)
- *   - null / undefined → skipped (entry absent from the groups bag)
- *   - object / array → skipped (no `[object Object]` leakage)
- * The same rules apply to direct field reads (e.g. `result.depName`).
- */
-function stringifyGroups(obj: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v === null || v === undefined) continue;
-    const t = typeof v;
-    if (t === "string") out[k] = v as string;
-    else if (t === "number" || t === "boolean") out[k] = String(v);
-    // Objects and arrays: skip — no [object Object] in templates.
+  const objects: Record<string, string>[] = [];
+  for (const entry of entries as Record<string, unknown>[]) {
+    const obj: Record<string, string> = {};
+    for (const key of JSONATA_DEP_OBJECT_KEYS) {
+      const v = entry[key];
+      if (v === undefined) continue;
+      if (typeof v !== "string") {
+        return {
+          kind: "schema-error",
+          field: key,
+          actualType: v === null ? "null" : Array.isArray(v) ? "array" : typeof v,
+        };
+      }
+      obj[key] = v;
+    }
+    objects.push(obj);
   }
-  return out;
+  return { kind: "deps", objects };
 }
 
 function buildJsonataDep(
   file: string,
-  obj: Record<string, unknown>,
+  obj: Record<string, string>,
   manager: CustomManager,
 ): ExtractedDep {
   // `line: 1` — parsed structured data has no source-line context, so we
   // anchor all JSONata-extracted deps at the top of the file.
   const dep: Record<string, unknown> = { file, line: 1 };
-  const groups = stringifyGroups(obj);
-  // Direct read from the result object: fields named the same as dep keys
-  // populate the dep, after stringification. Mirrors Renovate's
-  // `createDependency` reading from `validMatchFields`.
-  for (const [, depKey] of TEMPLATE_FIELD_MAP) {
-    if (depKey in groups) {
-      dep[depKey] = groups[depKey];
-    }
-  }
-  // Template fields still override matching object keys via the existing
-  // {{groupName}} substitution. Full Handlebars stays out of scope (same gap
-  // as the regex path).
+  // Mirrors Renovate's JSONata `createDependency`: a non-empty template wins,
+  // compiled against the schema-stripped result; otherwise a truthy result
+  // field is read directly. Full Handlebars stays out of scope (same gap as
+  // the regex path).
   for (const [tmplKey, depKey] of TEMPLATE_FIELD_MAP) {
     const tmpl = manager[tmplKey];
-    if (typeof tmpl === "string") {
-      dep[depKey] = applyTemplate(tmpl, groups);
+    if (typeof tmpl === "string" && tmpl) {
+      dep[depKey] = applyTemplate(tmpl, obj);
+    } else if (obj[depKey]) {
+      dep[depKey] = obj[depKey];
     }
   }
   return dep as unknown as ExtractedDep;
