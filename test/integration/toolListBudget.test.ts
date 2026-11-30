@@ -1,0 +1,37 @@
+import { describe, it, expect, afterEach } from "vitest";
+import { startServer, type McpSession } from "../helpers/mcpSession.js";
+
+// Every client that loads tool schemas up front pays for this payload on every request.
+// Raise the ceiling in the same commit as the change that needs it, and say why there.
+const MAX_TOOLS_LIST_CHARS = 54_000;
+
+let session: McpSession;
+
+afterEach(async () => {
+  if (session) await session.close();
+});
+
+describe("tools/list size", () => {
+  it("stays within the budget", async () => {
+    session = await startServer();
+    const res = await session.request<{ tools: Array<{ name: string }> }>("tools/list");
+    const sizes = (res.result?.tools ?? [])
+      .map((t) => ({ name: t.name, chars: JSON.stringify(t).length }))
+      .sort((a, b) => b.chars - a.chars);
+    expect(sizes.length).toBeGreaterThan(0);
+    const total = sizes.reduce((n, s) => n + s.chars, 0);
+    expect(
+      total,
+      `tools/list is ${total} chars; per tool: ${sizes.map((s) => `${s.name}=${s.chars}`).join(", ")}. Trim a description (detail belongs in docs/tools.md) or raise MAX_TOOLS_LIST_CHARS in the same commit.`,
+    ).toBeLessThanOrEqual(MAX_TOOLS_LIST_CHARS);
+  });
+
+  it("dry_run's description still names what a caller needs", async () => {
+    session = await startServer();
+    const res = await session.request<{ tools: Array<{ name: string; description?: string }> }>("tools/list");
+    const description = res.result?.tools.find((t) => t.name === "dry_run")?.description ?? "";
+    for (const s of ["reportOutputPath", "presetPlatform", "configContent", "docs/tools.md#dry_run"]) {
+      expect(description, s).toContain(s);
+    }
+  });
+});
