@@ -58,6 +58,7 @@ Three integration tests guard the tool surface rather than a tool's behaviour:
 
 - `test/integration/docsSync.test.ts` fails when a registered tool has no row in the README tool table or no section in `docs/tools.md` (and the reverse), or when a `write_config` contract string is missing from `docs/tools.md`.
 - `test/integration/toolDescriptions.test.ts` fails when a tool or parameter description instructs the model ("call this first", "you must"). Such guidance belongs in the server instructions or in tool results.
+- `test/integration/toolListBudget.test.ts` fails when the `tools/list` payload exceeds 54,000 characters, and prints each tool's size. Every client that loads tool schemas up front pays for it on every request, so raise the ceiling only in the commit that needs it. Long behavioural detail belongs in `docs/tools.md`, not in a tool description.
 
 ### Network stub
 
