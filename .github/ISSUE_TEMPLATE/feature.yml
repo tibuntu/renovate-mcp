@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The repo's tool surface is intentionally small. Before filing, please skim `README.md` and `CLAUDE.md` to confirm this isn't already in scope or deliberately out of scope.
+        The repo's tool surface is intentionally small. Before filing, please skim `README.md` and `docs/roadmap.md` (its "Parked" section) to confirm this isn't already in scope or deliberately out of scope.
   - type: dropdown
     id: priority
     attributes:

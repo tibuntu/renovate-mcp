@@ -8,9 +8,9 @@
 
 <!-- The motivation, if not obvious from the linked issue. -->
 
-## Docs sync (per CLAUDE.md)
+## Docs sync (per docs/development.md)
 
-`CLAUDE.md` ("Keep README.md and docs/*.md in sync") requires the docs to track the user-facing surface. Tick the relevant boxes:
+`docs/development.md#keeping-docs-in-sync` ("Keeping docs in sync") requires the docs to track the user-facing surface. Tick the relevant boxes:
 
 - [ ] `docs/tools.md` section added/updated for the changed tool or resource (plus the README tool table row, and its anchor link if renamed)
 - [ ] `docs/security.md` updated (new/changed env var or auth surface)

@@ -46,7 +46,7 @@ Gitea / Forgejo tokens go out as `Authorization: Bearer …`; Bitbucket tokens a
 
 ## Other env vars the server reads
 
-- `RENOVATE_BIN` / `RENOVATE_CONFIG_VALIDATOR_BIN` — override which `renovate` / `renovate-config-validator` binary `validate_config`, `dry_run`, and `write_config` spawn. When set, the override always wins over the bundled binary (see CLAUDE.md's shell-out design).
+- `RENOVATE_BIN` / `RENOVATE_CONFIG_VALIDATOR_BIN` — override which `renovate` / `renovate-config-validator` binary `validate_config`, `dry_run`, and `write_config` spawn. When set, the override always wins over the bundled binary (see [Architecture — Shell out, don't import](architecture.md#shell-out-dont-import)).
 - `RENOVATE_MCP_REQUIRE_CLI=false` — suppresses the startup "partial availability" banner for users who only intend to use the offline tools.
 - `RENOVATE_ENDPOINT` — with `RENOVATE_PLATFORM`, the home host that `RENOVATE_TOKEN` (and the home platform's own token) is bound to. Also read by `check_setup` (when called with a `repoPath`) as one step in its endpoint-probe precedence, and by `dry_run` and the `resolve_config` family as the routing fallback when the `endpoint` input is unset — but only when the call's `platform` input is unset or equals `RENOVATE_PLATFORM`; otherwise it is ignored for routing and `dry_run` removes it from the child's environment. See [Platform setup](platform-setup.md).
 - `RENOVATE_PLATFORM` — the home platform for token binding, whatever a call passes, and `dry_run`'s platform fallback.

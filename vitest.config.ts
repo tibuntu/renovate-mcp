@@ -47,7 +47,7 @@ export default defineConfig({
       //    a live McpServer and invoked over the stdio JSON-RPC transport in
       //    integration tests, not called directly from unit tests.
       //  - src/lib/*WorkerImpl.ts: run inside worker_threads workers (see
-      //    CLAUDE.md's worker-isolation carve-outs), invisible to the
+      //    docs/architecture.md's worker-isolation carve-outs), invisible to the
       //    parent process's coverage instrumentation despite being exercised
       //    by the worker tests.
       //  - src/data/**: committed, generated snapshot data with no logic of
