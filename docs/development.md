@@ -39,7 +39,7 @@ If a change doesn't touch any of those, the docs probably don't need edits. When
 
 Releases are driven by [Conventional Commits](https://www.conventionalcommits.org/) and [release-please](https://github.com/googleapis/release-please):
 
-1. Commits to `main` use Conventional Commit prefixes (`feat:`, `fix:`, `chore:`, …).
+1. Commits to `main` use Conventional Commit prefixes (`feat:`, `fix:`, `chore:`, …). Only `feat`, `fix` and `perf` commits appear in the changelog and cause a release PR; `docs`, `refactor`, `test`, `build` and `chore` are hidden (`changelog-sections` in `.release-please-config.json`).
 2. `.github/workflows/release.yaml` runs `release-please` on every push to `main`. It opens/updates a release PR that bumps the version and rewrites `CHANGELOG.md` from those prefixes. The PR is opened with the `RELEASE_PLEASE_TOKEN` PAT rather than the default `GITHUB_TOKEN`, because a `GITHUB_TOKEN`-authored PR would not trigger `ci.yml`'s `pull_request` event — leaving the PR permanently blocked by the required `build-test` check.
 3. Merging the release PR makes release-please tag the release and publish a GitHub Release.
 4. The same workflow's `dispatch-publish` job then runs `gh workflow run publish.yml --ref <tag>` — a `workflow_dispatch` trigger rather than `release: published`, so npm's trusted-publisher OIDC check binds its `workflow_ref` claim to `publish.yml` itself (calling it as a reusable `workflow_call` would shift that claim to `release.yaml` and break the OIDC match). `dispatch-publish` intentionally uses the plain `GITHUB_TOKEN`, not the release-please PAT — the two tokens are not interchangeable here.
