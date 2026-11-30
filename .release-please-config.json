@@ -30,6 +30,11 @@
           "hidden": false
         },
         {
+          "type": "perf",
+          "section": "Performance",
+          "hidden": false
+        },
+        {
           "type": "docs",
           "section": "Documentation",
           "hidden": true
