@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.5](https://github.com/tibuntu/renovate-mcp/compare/v2.2.4...v2.2.5) (2026-11-30)
+
+
+### Performance
+
+* **tools:** cap the tools/list size and shorten dry_run's description ([d2b8fef](https://github.com/tibuntu/renovate-mcp/commit/d2b8fefb55c390be4b96ff60615a5ea078103c32))
+
 ## [2.2.4](https://github.com/tibuntu/renovate-mcp/compare/v2.2.3...v2.2.4) (2026-11-28)
 
 
