@@ -57,6 +57,7 @@ Integration tests spawn the built `dist/index.js` as a real child process and sp
 Three integration tests guard the tool surface rather than a tool's behaviour:
 
 - `test/integration/docsSync.test.ts` fails when a registered tool has no row in the README tool table or no section in `docs/tools.md` (and the reverse), or when a `write_config` contract string is missing from `docs/tools.md`.
+- `test/integration/toolDescriptions.test.ts` fails when a tool or parameter description instructs the model ("call this first", "you must"). Such guidance belongs in the server instructions or in tool results.
 
 ### Network stub
 
