@@ -6,12 +6,12 @@
     "url": "https://github.com/tibuntu/renovate-mcp",
     "source": "github"
   },
-  "version": "2.2.5",
+  "version": "2.2.6",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "renovate-mcp",
-      "version": "2.2.5",
+      "version": "2.2.6",
       "transport": {
         "type": "stdio"
       },
