@@ -85,7 +85,7 @@ External `github>` / `gitlab>` / `gitea>` / `forgejo>` preset fetching — plus 
 
 Integration tests spawn the built `dist/index.js` (through `test/helpers/mcpSession.ts`) as a real child process and speak JSON-RPC over stdio, so the tests exercise the actual MCP handshake and tool registration. For code that shells out to Renovate, the tests generate executable Node scripts (`#!/usr/bin/env node`) at runtime and point `RENOVATE_BIN` / `RENOVATE_CONFIG_VALIDATOR_BIN` at them. The whole point is that the real spawn path is tested — we don't `vi.mock` `child_process`.
 
-Per-PR CI installs the pinned Renovate via `npm ci` (it's a runtime dep), but the integration tests still point at fake binaries for determinism. The real Renovate CLI is exercised end-to-end by a separate nightly workflow that installs `renovate@latest` on top of `npm ci` and re-runs the full suite, catching upstream drift before a dependency bump.
+Per-PR CI installs the pinned Renovate via `npm ci` (it's a runtime dep), but the integration tests still point at fake binaries for determinism. The real Renovate CLI is exercised end-to-end by a separate weekly workflow (Saturdays, ahead of the Sunday Renovate bump) that installs `renovate@latest` on top of `npm ci` and re-runs the full suite, catching upstream drift before a dependency bump.
 
 ## MCP SDK conventions
 

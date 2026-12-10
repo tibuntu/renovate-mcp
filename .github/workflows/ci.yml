@@ -5,8 +5,8 @@ name: CI
 # version here — but integration tests still point at fake binaries via
 # RENOVATE_BIN / RENOVATE_CONFIG_VALIDATOR_BIN for determinism (see
 # test/helpers/mcpSession.ts). The real Renovate CLI is exercised
-# end-to-end by the nightly workflow at
-# `.github/workflows/nightly-real-renovate.yml`, which installs
+# end-to-end by the weekly workflow at
+# `.github/workflows/weekly-real-renovate.yml`, which installs
 # `renovate@latest` on top of `npm ci` and re-runs the suite as an
 # upstream-drift signal (not a PR gate).
 
@@ -39,7 +39,7 @@ on:
       - '.github/workflows/publish.yml'
       - '.github/workflows/release.yaml'
       - '.github/workflows/claude-code-review.yml'
-      - '.github/workflows/nightly-real-renovate.yml'
+      - '.github/workflows/weekly-real-renovate.yml'
 
 # Least-privilege default for the GITHUB_TOKEN. `actions/checkout` only
 # needs `contents: read`; nothing in this workflow writes back to the repo
