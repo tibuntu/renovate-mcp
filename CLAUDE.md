@@ -62,7 +62,7 @@ Two tsconfigs: the root `tsconfig.json` includes both `src/` and `test/` and is 
 | Tokens, hosts, `endpoint`, `platform` | ADR-0008, `docs/security.md` |
 | `dry_run` | ADR-0009, `docs/tools.md#dry_run`, `docs/operations.md` |
 | Presets, options, managers, datasources data | `docs/architecture.md#preset-catalogue`, `docs/development.md#snapshot-files` |
-| CI, nightly run, releases | `docs/development.md` |
+| CI, weekly drift run, releases | `docs/development.md` |
 | MCP SDK registration forms | `docs/architecture.md#mcp-sdk-conventions` |
 | A tool's inputs, outputs or docs | `docs/development.md#keeping-docs-in-sync`, `docs/development.md#guard-tests` |
 

@@ -84,7 +84,7 @@ describe("mergeable-array drift sentinel", () => {
   // Which arrays Renovate concatenates vs overwrites is load-bearing for
   // resolve_config / explain_config fidelity. Pin a representative set so a
   // Renovate bump that reclassifies any of them fails loudly in PR CI — not
-  // only in the nightly real-Renovate run.
+  // only in the weekly real-Renovate run.
   it("concatenates known-mergeable arrays and overwrites known-non-mergeable arrays", async () => {
     const { merged } = await runMerge([
       {

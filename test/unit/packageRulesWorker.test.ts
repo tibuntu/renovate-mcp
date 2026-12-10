@@ -116,7 +116,7 @@ describe("matcher-registry drift sentinel", () => {
   // The matchers array (count + order) is load-bearing: the worker iterates it
   // to build the per-matcher verdict vector. Pin it so a Renovate bump that
   // adds/removes/reorders/renames a matcher fails loudly in PR CI — not only in
-  // the nightly real-Renovate run. Update deliberately alongside ADR-0006 when
+  // the weekly real-Renovate run. Update deliberately alongside ADR-0006 when
   // Renovate's matcher set genuinely changes.
   it("has exactly the 19 expected matchers in the expected order", () => {
     expect(matchers.map((m) => m.constructor.name)).toEqual([

@@ -16,7 +16,7 @@ import { BRANCH_RESULT_HINTS, SKIP_HINTS } from "../../src/lib/dependencyExplain
 // (or one of its dependencies) without importing it at runtime — the same role the
 // facet guard in presetSuggester.test.ts plays for suggest_presets. Each describe
 // compares one list against the *installed* renovate, so a dependency bump (or the
-// nightly renovate@latest run) fails here instead of shipping a silently incomplete
+// weekly renovate@latest run) fails here instead of shipping a silently incomplete
 // lint rule or explainer.
 
 const require = createRequire(import.meta.url);

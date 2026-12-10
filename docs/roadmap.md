@@ -8,7 +8,7 @@ This page is the durable public summary of what's next. The maintainer keeps a m
 
 Smaller items surfaced during recent work that haven't been scheduled yet:
 
-- **Multi-version nightly matrix.** The nightly workflow already re-runs the full test suite against `renovate@latest` daily; testing against more than one Renovate version per run remains unpursued.
+- **Multi-version drift matrix.** The weekly drift workflow already re-runs the full test suite against `renovate@latest` every Saturday; testing against more than one Renovate version per run remains unpursued.
 
 ## Parked (deliberately not planned)
 
