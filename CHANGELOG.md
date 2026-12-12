@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.3.0](https://github.com/tibuntu/renovate-mcp/compare/v2.2.6...v2.3.0) (2026-12-12)
+
+
+### Features
+
+* structured output for lint_config and explain_schedule ([60b96aa](https://github.com/tibuntu/renovate-mcp/commit/60b96aa29d0baf55f322005b57d5adcc9d9ea228))
+
+
+### Bug Fixes
+
+* **deps:** update dependency @modelcontextprotocol/server to v2.5.0 ([ea26b8e](https://github.com/tibuntu/renovate-mcp/commit/ea26b8e89ec779c82994f5d64006c3d041d4546c))
+* **deps:** update dependency minimatch to v11.0.11 ([8be9590](https://github.com/tibuntu/renovate-mcp/commit/8be95904cce3bada83bda72879b794ea8b32aa5d))
+* **deps:** update dependency minimatch to v11.0.12 ([5911d25](https://github.com/tibuntu/renovate-mcp/commit/5911d25e2e972bc290f5ab83e1d45bf906064a45))
+
 ## [2.2.6](https://github.com/tibuntu/renovate-mcp/compare/v2.2.5...v2.2.6) (2026-12-06)
 
 
