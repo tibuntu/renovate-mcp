@@ -52,6 +52,7 @@ Rules every tool applies the same way (implemented once in `src/lib/toolInputs.t
 - **A path input and its inline twin are never passed together.** The same rule covers the report of `annotate_dry_run` and `explain_dependency` (`reportPath` / `report` / `logPath`): two at once is `isError` with `Pass either <a> or <b>, not both.` (all three: `Pass only one of report, reportPath or logPath.`); none keeps each tool's existing `Provide either …` message. `dry_run_diff` takes the same three per side, as the `{ reportPath }` / `{ logPath }` / inline union.
 - **A `logPath` is a Renovate debug log, read as a report.** The file must be JSON lines from `LOG_LEVEL=debug LOG_FORMAT=json`; lines that are not JSON are skipped. A log with neither the `packageFiles with updates` nor the `branches info extended` line is `isError` naming both settings. See [`dry_run_diff`](#dry_run_diff) for what is read.
 - **Every tool carries MCP annotations** (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) so clients can decide which calls need a permission prompt. `write_config` is the only tool that writes (`readOnlyHint: false`, `destructiveHint: true`); every other tool is read-only and idempotent. Open-world (`openWorldHint: true`) are the tools that can reach the network under some input: `check_setup` (endpoint probe), `dry_run` (registries and the platform API), and the tools that accept `externalPresets` (`resolve_config`, `explain_config`, `resolve_config_diff`, `test_package_rules`, `annotate_dry_run`, `explain_paths`). The rest are offline — `validate_config`, `migrate_config` and `explain_schedule` spawn a local validator / worker but never touch the network.
+- **Some tools also return structured output.** `lint_config` and `explain_schedule` declare an MCP `outputSchema` in `tools/list` and return their result as `structuredContent` that matches it, so clients with structured-output support can read the result without parsing text. The same document also comes back as an indented JSON text block, so clients without that support see no change. Error results (`isError: true`) are text only and are not checked against the schema. The other tools return text only for now.
 - **Symlinked config targets are written through.** When the file `write_config` targets is a symlink, the write lands on the link's real path — the link survives and the file it points at changes (a dangling link, whose target does not exist, is replaced by a regular file instead). The escape check runs against that real path, so a link pointing outside `repoPath` is refused with `filename escapes repoPath` and nothing is written. Format decisions — the `package.json` nested round-trip and the `.json5` refusal — follow the requested `filename`, not the link's real name.
 
 ---
@@ -224,6 +225,8 @@ Run `renovate-config-validator` against a file or inline object. Pair with [`lin
 Semantic lint pass that sits alongside `validate_config` rather than replacing it. Offline. A `configPath` file is parsed as JSON, JSONC or JSON5 regardless of extension, matching Renovate's own parser. `configPath` and `configContent` are exclusive — see [Common input rules](#common-input-rules).
 
 Schema validation catches structural bugs; the linter catches Renovate-specific footguns that schema validation declares valid — most commonly a pattern like `"matchPackageNames": ["/devops\\/pipelines\\/.+"]` where a trailing `/` is missing and Renovate silently degrades the value to an exact-string match that never hits, or a typo like `"matchManagers": ["npmm"]` that silently applies the rule to zero packages.
+
+**Output** (JSON, also returned as `structuredContent` — see [Common input rules](#common-input-rules)): `{ clean, findings }`. `clean` is `true` when `findings` is empty. Each finding is `{ ruleId, severity, path, value, message, suggestion? }`: `severity` is `"error"` or `"warn"`, `path` points into the config (e.g. `packageRules[0].matchPackageNames[0]`), `value` is the offending value as a string, and `suggestion` is present when the rule has a concrete fix.
 
 **Rule IDs (stable, suppressible by callers):**
 
@@ -447,7 +450,7 @@ Answer "when will this schedule actually run?". [`lint_config`](#lint_config)'s 
 - `from` (optional, string, max 64 bytes) — ISO 8601 instant to evaluate from, e.g. `2026-10-29T12:00:00Z`. Defaults to now. An unparseable value is `isError` (`from must be an ISO 8601 timestamp`).
 - `count` (optional, integer 1–50, default 5) — how many upcoming windows to return.
 
-**Output** (JSON):
+**Output** (JSON, also returned as `structuredContent` — see [Common input rules](#common-input-rules)):
 
 - `schedule` (normalised to an array), `timezone` (the effective zone), `timezoneAssumed`, `from` (`{ utc, local }`).
 - `valid` — Renovate's own verdict. When `false`, `error` carries Renovate's message verbatim (`Invalid schedule: "0 3 * * *" has cron syntax, but doesn't have * as minutes`, `Invalid schedule: Unsupported timezone …`, …) and `renovateBehavior` spells out the consequence: Renovate logs a warning and **ignores the schedule**, updating on every run. This is a result, not `isError`.

@@ -61,7 +61,7 @@
     "linux"
   ],
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "ignore": "^7.0.5",
     "json5": "^2.2.3",
     "jsonata": "2.2.1",
