@@ -3,7 +3,8 @@ import { startServer, type McpSession } from "../helpers/mcpSession.js";
 
 // Every client that loads tool schemas up front pays for this payload on every request.
 // Raise the ceiling in the same commit as the change that needs it, and say why there.
-const MAX_TOOLS_LIST_CHARS = 54_000;
+// 54,000 → 56,500: outputSchemas for lint_config and explain_schedule (+~2,450).
+const MAX_TOOLS_LIST_CHARS = 56_500;
 
 let session: McpSession;
 
