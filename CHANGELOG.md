@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.1](https://github.com/tibuntu/renovate-mcp/compare/v2.3.0...v2.3.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update dependency minimatch to v11.0.13 ([1638cba](https://github.com/tibuntu/renovate-mcp/commit/1638cba967b553756f7f3665ff8b2447e6f56e14))
+* **deps:** update dependency renovate to v45.25.3 ([0b0f00a](https://github.com/tibuntu/renovate-mcp/commit/0b0f00ad0090e932845fc503db73b66859475c08))
+
 ## [2.3.0](https://github.com/tibuntu/renovate-mcp/compare/v2.2.6...v2.3.0) (2026-12-12)
 
 
