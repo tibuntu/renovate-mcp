@@ -114,6 +114,13 @@ dry_run_diff({ before: { reportPath: "/tmp/before.json" }, after: { reportPath: 
 
 `warnings` / `problems` / `reportErrors` / `environmentWarnings` always stay inline — those are the actionable bits.
 
+## Service mode
+
+- **Busy refusals.** Repository fetches (`RENOVATE_MCP_MAX_CONCURRENT_FETCHES`, default 4) and dry runs (`RENOVATE_MCP_MAX_CONCURRENT_RUNS`, default 2) are limited, not queued. A call over a limit gets an `isError` at once: `Service is busy: <n> repository fetches are already in flight. Retry shortly.` or `Service is busy: <n> dry runs are already in flight. Retry shortly.` A `dry_run` holds its run slot from before the fetch until the clone is removed.
+- **Fetch timeout.** A clone gets 120 s (`FETCH_TIMEOUT_MS` in `src/lib/repoFetch.ts`); on overrun the call returns ``Fetching `<repo>` timed out after 120 s.`` and the temporary directory is removed. A client that disconnects mid-fetch cancels it.
+- **Inline-report limit.** Reports are inline only. The request body cap is twice `REPORT_JSON_MAX_BYTES` (10 MB) plus 1 MiB, since `dry_run_diff` carries two reports; over it, 413. A report larger than the client's response cap cannot be retrieved in v3 (no `reportOutputPath`), a known limitation.
+- **Tool-call log.** Every tool call that reaches a tool writes one stderr line: `[renovate-mcp] tool=<tool> repo=<repo or -> ms=<n> outcome=<ok|error|threw>`. `outcome` is `ok`, `error` (an `isError` result) or `threw` (the handler threw). `repo` appears only when the input passes the repository-name validation, otherwise `-`. No other input content is logged. A call rejected by input-schema validation never reaches a tool and produces no line.
+
 ## Progress notifications
 
 `dry_run` emits MCP progress notifications only when the caller's `tools/call` includes `_meta.progressToken` — no-op otherwise, so legacy clients see zero overhead. A 5-second heartbeat ticks while the child runs; each tick's message is best-effort enriched with the latest Renovate JSON-log `msg` seen on stdout. Notifications are also emitted at start and completion. We deliberately don't couple to Renovate's log schema beyond reading `msg`, since that schema isn't a stable API.
