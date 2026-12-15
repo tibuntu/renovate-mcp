@@ -20,15 +20,130 @@ function userMessage(text: string) {
 // newline from smuggling extra instruction lines in.
 const VERSION_PATTERN = /^[\w.+-]+$/;
 
+// The `repoPath` argument in stdio, `repo` in service mode. Typed as the stdio
+// shape; the handlers read `repo` through `repoOf`.
+function repoArg(mode: ServerMode): { repoPath: z.ZodString } {
+  const shape =
+    mode.kind === "service"
+      ? { repo: z.string().max(256).describe("Repository as `owner/repo` on the service's platform.") }
+      : { repoPath: z.string().max(4096).describe("Absolute path to the repository root.") };
+  return shape as unknown as { repoPath: z.ZodString };
+}
+const repoOf = (rest: object): string => (rest as { repo: string }).repo;
+
+const SERVICE_HANDOFF =
+  "Give the user the final config to commit as `renovate.json` (or their existing config file); this service cannot write files.";
+
+function serviceDesign(repo: string, intent?: string) {
+  return userMessage(
+    [
+      `Design a Renovate config for the repository ${repo}.`,
+      "",
+      `1. Call check_setup with repo "${repo}" first to surface any setup problems.`,
+      `2. Call read_config with repo "${repo}" to see the current config, if any.`,
+      intent
+        ? `3. Call suggest_presets with query "${intent}" to get ranked presets and, if coverage is weak, an unvalidated draft config skeleton.`
+        : "3. Ask the user what they want Renovate to do, then call suggest_presets with that intent as the query.",
+      "4. Call resolve_config and explain_config on the resulting draft/config so you can show what it actually resolves to and which preset set each field.",
+      "5. Call validate_config and lint_config against the draft to catch schema errors and Renovate-specific footguns, and explain_paths with repo (plus the draft as configContent) to check which files its includePaths / ignorePaths keep.",
+      `6. Call dry_run with repo "${repo}" and the draft as configContent to preview the actual updates Renovate would propose with it. The draft runs in a temporary copy of the repo; read reportErrors for config errors.`,
+      "7. Summarize the plan (presets used, resolved effective config, dry-run results) and ask the user to confirm.",
+      `8. ${SERVICE_HANDOFF}`,
+    ].join("\n"),
+  );
+}
+
+function serviceDebug(repo: string, depName?: string) {
+  const dep = depName ? `"${depName}"` : "the chosen depName";
+  return userMessage(
+    [
+      `Debug packageRules behavior for the repository ${repo}${depName ? ` and dependency "${depName}"` : ""}.`,
+      "",
+      `1. Call check_setup with repo "${repo}" first to surface any setup problems.`,
+      `2. Call read_config with repo "${repo}" to load the current config.`,
+      depName
+        ? `3. Call test_package_rules with repo and depName "${depName}" (plus any other known fields: datasource, manager, currentValue, newValue, newVersion, updateType, …) to see which packageRules match this hypothetical dependency and what each contributes. Treat its \`rendered\` block as a preview and read its missingTemplateVariables before quoting a name.`
+        : "3. Ask the user which dependency to investigate (and any known fields: datasource, manager, currentValue, newValue, newVersion, updateType, …), then call test_package_rules with repo and those fields. Treat its `rendered` block as a preview and read its missingTemplateVariables before quoting a name.",
+      `4. Call dry_run with repo "${repo}" to get the real Renovate report.`,
+      "5. Call annotate_dry_run, passing the `report` from that result (plus repo), to attribute each proposed update to the packageRules that caused it, and flag rules that never matched.",
+      `6. Call explain_dependency, passing the \`report\` from that result, ${dep} and repo, to see whether the dependency was found at all, its skipReason, proposed updates, warnings and the rules that matched it.`,
+      "7. State the verdict: name the exact packageRules index/indices and matcher(s) that decided the outcome, explain any skipReason, and call out any rulesNeverMatched that look like dead rules.",
+      `8. If a config change fixes it, validate it. ${SERVICE_HANDOFF}`,
+    ].join("\n"),
+  );
+}
+
+function serviceAuthor(repo: string, description: string) {
+  return userMessage(
+    [
+      `Author a Renovate customManagers entry for the repository ${repo}: ${description}`,
+      "",
+      `1. Call check_setup with repo "${repo}" first to surface any setup problems.`,
+      '2. Draft a customManagers entry (customType "regex" or "jsonata") matching the description above.',
+      "3. Call preview_custom_manager with repo and the draft manager. Iterate on managerFilePatterns/matchStrings until the file/line hits and extracted dep info look right.",
+      "4. Call validate_config and lint_config against the full config (existing config plus the new customManagers entry).",
+      "5. Call dry_run with repo and the full config from step 4 as configContent to confirm the manager behaves as expected end to end. The draft runs in a temporary copy of the repo; read reportErrors for config errors.",
+      "6. Summarize the entry and the dry-run result, and ask the user to confirm.",
+      `7. ${SERVICE_HANDOFF}`,
+    ].join("\n"),
+  );
+}
+
+function serviceOnboard(repo: string, intent?: string) {
+  return userMessage(
+    [
+      `Onboard the repository ${repo} to Renovate: it has no Renovate config yet.`,
+      "",
+      `1. Call check_setup with repo "${repo}" first to surface any setup problems.`,
+      `2. Call read_config with repo "${repo}". A "${NO_CONFIG_FOUND}" message is the expected outcome. If a config is found, stop and tell the user to use the design-renovate-config prompt instead.`,
+      `3. Call dry_run with repo "${repo}" and dryRunMode "extract" to list the managers and package files Renovate detects (no version lookups, so it is fast). Summarize the detected ecosystems for the user.`,
+      intent
+        ? `4. Call suggest_presets with a query combining the detected ecosystems and the user's intent "${intent}", and use the returned draft.config as the starting point.`
+        : "4. Ask the user what they want Renovate to do, then call suggest_presets with a query combining the detected ecosystems and that intent, and use the returned draft.config as the starting point.",
+      "5. Call lint_config and validate_config against the draft and fix any findings. Then call explain_paths with repo and the draft as configContent to confirm its ignorePaths do not drop package files detected in step 3.",
+      `6. Call dry_run with repo "${repo}" (default full mode) and the draft as configContent to preview the actual updates Renovate would propose with it; read reportErrors and fix the draft if needed.`,
+      "7. Summarize the draft config, the detected ecosystems and the dry-run results, and ask the user to confirm.",
+      `8. ${SERVICE_HANDOFF}`,
+    ].join("\n"),
+  );
+}
+
+function serviceUpgrade(repo: string, fromVersion?: string, toVersion?: string) {
+  return userMessage(
+    [
+      `The Renovate bot for the repository ${repo} was upgraded${fromVersion ? ` from ${fromVersion}` : ""}${toVersion ? ` to ${toVersion}` : ""}. Check whether the config needs changes and which new features are worth adopting.`,
+      "",
+      `1. Call check_setup with repo "${repo}". Note the Renovate version it reports: every check below runs against that version, not necessarily the user's bot.${toVersion ? ` Compare it with ${toVersion}.` : " Ask the user which Renovate version their bot runs now."} If they differ, say so up front.`,
+      `2. Call read_config with repo "${repo}" to load the current config.`,
+      "3. Required changes: call migrate_config, lint_config and validate_config on that config. Report the migration diff, the deprecated-key and other lint findings, and any validation errors.",
+      `4. Call dry_run with repo "${repo}" and dryRunMode "extract" to list the managers and package files the repo uses.`,
+      "5. Feature discovery: if you can read Renovate's release notes for the version range (https://github.com/renovatebot/renovate/releases), pick out new options, managers, presets and behaviour changes that affect this repo. Otherwise read renovate://options and renovate://managers and look for options relevant to the detected managers that the config does not use yet. State which source you used.",
+      "6. Summarize in two parts: required changes (from step 3) and optional features (from step 5, each tied to something in this repo). Propose a concrete updated config and ask the user to confirm.",
+      `7. ${SERVICE_HANDOFF}`,
+    ].join("\n"),
+  );
+}
+
 export function registerWorkflowPrompts(server: McpServer, mode: ServerMode = STDIO_MODE): void {
+  const svc = mode.kind === "service";
+  // Service descriptions drop write_config and the report file; stdio text is untouched.
+  const svcDesc = (s: string) =>
+    svc
+      ? s
+          .replace(", then write_config on confirmation.", ", then hand the config to the user.")
+          .replace(", and write_config on confirmation.", ", and hand the config to the user.")
+          .replace(" write_config only on confirmation.", " The config goes to the user to commit.")
+          .replace("saved Renovate config", "validated Renovate config")
+          .replace("dry_run with a report file", "dry_run")
+      : s;
   server.registerPrompt(
     "design-renovate-config",
     {
       title: "Design a Renovate config",
       description:
-        "Go from intent to a validated, saved Renovate config: check_setup, read_config, suggest_presets, resolve/explain the draft, validate + lint, dry_run the draft, then write_config on confirmation.",
+        svcDesc("Go from intent to a validated, saved Renovate config: check_setup, read_config, suggest_presets, resolve/explain the draft, validate + lint, dry_run the draft, then write_config on confirmation."),
       argsSchema: z.object({
-        repoPath: z.string().max(4096).describe("Absolute path to the repository root."),
+        ...repoArg(mode),
         intent: z
           .string()
           .max(2048)
@@ -36,8 +151,8 @@ export function registerWorkflowPrompts(server: McpServer, mode: ServerMode = ST
           .describe('Free-text intent, e.g. "automerge patches, group dev deps".'),
       }),
     },
-    ({ repoPath, intent }) =>
-      userMessage(
+    ({ repoPath, intent, ...rest }) =>
+      svc ? serviceDesign(repoOf(rest), intent) : userMessage(
         [
           `Design a Renovate config for the repo at ${repoPath}.`,
           "",
@@ -60,9 +175,9 @@ export function registerWorkflowPrompts(server: McpServer, mode: ServerMode = ST
     {
       title: "Debug why a packageRule did or didn't match",
       description:
-        "Trace a packageRules decision for a dependency: read_config, test_package_rules, dry_run with a report file, annotate_dry_run, explain_dependency, then a verdict naming rule indices and matchers.",
+        svcDesc("Trace a packageRules decision for a dependency: read_config, test_package_rules, dry_run with a report file, annotate_dry_run, explain_dependency, then a verdict naming rule indices and matchers."),
       argsSchema: z.object({
-        repoPath: z.string().max(4096).describe("Absolute path to the repository root."),
+        ...repoArg(mode),
         depName: z
           .string()
           .max(2048)
@@ -70,8 +185,8 @@ export function registerWorkflowPrompts(server: McpServer, mode: ServerMode = ST
           .describe("The dependency name to investigate, if known."),
       }),
     },
-    ({ repoPath, depName }) =>
-      userMessage(
+    ({ repoPath, depName, ...rest }) =>
+      svc ? serviceDebug(repoOf(rest), depName) : userMessage(
         [
           `Debug packageRules behavior for the repo at ${repoPath}${depName ? ` and dependency "${depName}"` : ""}.`,
           "",
@@ -95,17 +210,17 @@ export function registerWorkflowPrompts(server: McpServer, mode: ServerMode = ST
     {
       title: "Author a custom manager",
       description:
-        "Draft and iterate on a customManagers entry (regex or jsonata) with preview_custom_manager, then validate + lint + dry_run the draft config, and write_config on confirmation.",
+        svcDesc("Draft and iterate on a customManagers entry (regex or jsonata) with preview_custom_manager, then validate + lint + dry_run the draft config, and write_config on confirmation."),
       argsSchema: z.object({
-        repoPath: z.string().max(4096).describe("Absolute path to the repository root."),
+        ...repoArg(mode),
         description: z
           .string()
           .max(2048)
           .describe("What to extract, and from which files, e.g. \"docker image tags from Dockerfiles\"."),
       }),
     },
-    ({ repoPath, description }) =>
-      userMessage(
+    ({ repoPath, description, ...rest }) =>
+      svc ? serviceAuthor(repoOf(rest), description) : userMessage(
         [
           `Author a Renovate customManagers entry for the repo at ${repoPath}: ${description}`,
           "",
@@ -125,9 +240,9 @@ export function registerWorkflowPrompts(server: McpServer, mode: ServerMode = ST
     {
       title: "Onboard a repo without a Renovate config",
       description:
-        "Create a first Renovate config for a repo that has none: check_setup, read_config (expect none), dry_run in extract mode to detect ecosystems, suggest_presets, validate + lint, a full dry_run of the draft, then write_config on confirmation.",
+        svcDesc("Create a first Renovate config for a repo that has none: check_setup, read_config (expect none), dry_run in extract mode to detect ecosystems, suggest_presets, validate + lint, a full dry_run of the draft, then write_config on confirmation."),
       argsSchema: z.object({
-        repoPath: z.string().max(4096).describe("Absolute path to the repository root."),
+        ...repoArg(mode),
         intent: z
           .string()
           .max(2048)
@@ -135,8 +250,8 @@ export function registerWorkflowPrompts(server: McpServer, mode: ServerMode = ST
           .describe('Free-text intent, e.g. "automerge patches, pin digests".'),
       }),
     },
-    ({ repoPath, intent }) =>
-      userMessage(
+    ({ repoPath, intent, ...rest }) =>
+      svc ? serviceOnboard(repoOf(rest), intent) : userMessage(
         [
           `Onboard the repo at ${repoPath} to Renovate: it has no Renovate config yet.`,
           "",
@@ -163,9 +278,9 @@ export function registerWorkflowPrompts(server: McpServer, mode: ServerMode = ST
     {
       title: "Check a config after a Renovate upgrade",
       description:
-        "After upgrading the Renovate bot: compare versions with check_setup, apply migrations and lint/validate the existing config, detect the repo's managers, then surface new options or features relevant to this repo. write_config only on confirmation.",
+        svcDesc("After upgrading the Renovate bot: compare versions with check_setup, apply migrations and lint/validate the existing config, detect the repo's managers, then surface new options or features relevant to this repo. write_config only on confirmation."),
       argsSchema: z.object({
-        repoPath: z.string().max(4096).describe("Absolute path to the repository root."),
+        ...repoArg(mode),
         fromVersion: z
           .string()
           .max(64)
@@ -180,8 +295,8 @@ export function registerWorkflowPrompts(server: McpServer, mode: ServerMode = ST
           .describe('Renovate version the bot runs now, e.g. "44.238.2".'),
       }),
     },
-    ({ repoPath, fromVersion, toVersion }) =>
-      userMessage(
+    ({ repoPath, fromVersion, toVersion, ...rest }) =>
+      svc ? serviceUpgrade(repoOf(rest), fromVersion, toVersion) : userMessage(
         [
           `The Renovate bot for the repo at ${repoPath} was upgraded${fromVersion ? ` from ${fromVersion}` : ""}${toVersion ? ` to ${toVersion}` : ""}. Check whether the config needs changes and which new features are worth adopting.`,
           "",

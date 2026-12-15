@@ -25,7 +25,7 @@ import type { ServerMode } from "./lib/serverMode.js";
 import { startupBanner, type SetupStatus } from "./lib/setupCheck.js";
 import { SERVER_VERSION } from "./lib/version.js";
 
-const BASE_INSTRUCTIONS = [
+const STDIO_LINES = [
   "Design and debug Renovate configurations interactively.",
   "",
   "Workflow:",
@@ -51,7 +51,20 @@ const BASE_INSTRUCTIONS = [
   "If any tool fails unexpectedly, call check_setup to diagnose CLI availability.",
   "Built-in preset reference: renovate://presets (namespace index), renovate://presets/{namespace} (one namespace), renovate://preset/{name} (one preset's expanded JSON).",
   "Config option reference: renovate://options (index of all config options), renovate://option/{name} (one option's full definition). Manager names: renovate://managers. Datasource ids: renovate://datasources.",
-].join("\n");
+];
+
+const BASE_INSTRUCTIONS = STDIO_LINES.join("\n");
+
+const SERVICE_NOTICE =
+  "This is a shared, read-only service. Name a repository as `repo` (`owner/repo` on the service's platform, optional `ref`); it is fetched for the call and discarded. The service cannot write files: give the final, validated config to the user to commit.";
+const SERVICE_CHECK_SETUP =
+  "Before the first repo-touching tool call in a session (read_config, resolve_config, dry_run, …), call check_setup with the same `repo`. It reports the service's platform, clone host, allowlist and token state up front (e.g. \"No token is set for github.com: only public repositories can be fetched.\") instead of waiting for a fetch to fail. Skip if the user has already confirmed setup or is doing offline-only work.";
+
+// ponytail: derived from the stdio lines so the two lists cannot drift; the
+// step-17 line is the only one dropped, the check_setup paragraph the only one swapped.
+const SERVICE_INSTRUCTIONS = STDIO_LINES.flatMap((l) =>
+  !l.includes("write_config") ? [l] : l.startsWith("Before the first") ? [SERVICE_NOTICE, "", SERVICE_CHECK_SETUP] : [],
+).join("\n");
 
 export function buildServer(mode: ServerMode, setup: SetupStatus): McpServer {
   // `RENOVATE_MCP_REQUIRE_CLI=false` is the opt-out for users who have
@@ -59,8 +72,14 @@ export function buildServer(mode: ServerMode, setup: SetupStatus): McpServer {
   const requireCliRaw = process.env.RENOVATE_MCP_REQUIRE_CLI?.trim().toLowerCase();
   const suppressBanner = requireCliRaw === "false" || requireCliRaw === "0";
 
-  const banner = suppressBanner ? null : startupBanner(setup);
-  const instructions = banner ? [BASE_INSTRUCTIONS, "", banner].join("\n") : BASE_INSTRUCTIONS;
+  const service = mode.kind === "service";
+  // Service startup already refused a broken install: no banner there.
+  const banner = suppressBanner || service ? null : startupBanner(setup);
+  const instructions = service
+    ? SERVICE_INSTRUCTIONS
+    : banner
+      ? [BASE_INSTRUCTIONS, "", banner].join("\n")
+      : BASE_INSTRUCTIONS;
 
   const server = new McpServer({ name: "renovate-mcp", version: SERVER_VERSION }, { instructions });
 
@@ -81,7 +100,7 @@ export function buildServer(mode: ServerMode, setup: SetupStatus): McpServer {
   registerExplainSchedule(server, mode);
   registerExplainPaths(server, mode);
   registerMigrateConfig(server, mode);
-  registerWriteConfig(server, mode);
+  if (!service) registerWriteConfig(server, mode);
   registerGetVersion(server, mode);
   registerPresetResources(server, mode);
   registerOptionResources(server, mode);
