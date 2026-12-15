@@ -28,7 +28,7 @@ That changes who is trusted. In stdio the caller is the machine's owner, so inpu
 - Two input contracts to document and keep in step ([Tools — Service mode](../tools.md#service-mode)). Every tool registration goes through a shared helper that takes the mode.
 - With no input that routes, [ADR-0008](0008-host-scoped-credentials.md)'s routing rule is trivially met in service mode: no call input reaches routing at all.
 - The token's scope is the real boundary. An operator who gives the service a write-capable or over-broad token has handed it to every caller. The allowlist is a second line only.
-- `dry_run` keeps `mode: "full"` and so can make Renovate run package-manager or artifact tooling on fetched content inside an environment holding the shared tokens. That is a further reason for a read-only, minimally scoped token, and for restricting egress.
+- `dry_run` runs under `--platform=local`, where Renovate caps any dry run at `lookup`: no branch processing, artifact updates or `postUpgradeTasks`, so no package-manager tooling runs on fetched content. Extraction and lookups remain, and the lookups reach registries named by the repository's config with the shared tokens bound to those hosts. That is a further reason for a read-only, minimally scoped token, and for restricting egress.
 - Large dry-run reports can exceed a client's response cap; there are no server files to write them to. Remote-platform dry runs, PR creation and per-user identity are deferred and tracked as follow-ups.
 - The tool surface does not grow. No new tool is added.
 
