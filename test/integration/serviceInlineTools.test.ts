@@ -121,6 +121,12 @@ describe("service mode takes inline content only", () => {
     }
   });
 
+  it("keeps a temp-dir spelling inside an echoed config value", async () => {
+    const key = `docker${tmpdir()}/x`;
+    const out = JSON.parse((await call("validate_config", { configContent: { [key]: 1 } })).content[0]!.text) as { output: string };
+    expect(out.output).toContain(key);
+  });
+
   it("works on inline content", async () => {
     expect((await call("validate_config", { configContent: { extends: ["config:recommended"] } })).isError).toBeFalsy();
     expect((await call("lint_config", { configContent: {} })).isError).toBeFalsy();
