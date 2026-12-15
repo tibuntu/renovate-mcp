@@ -20,3 +20,8 @@ export function logError(message: string, reason?: unknown): void {
   const suffix = reason === undefined ? "" : `: ${formatReason(reason)}`;
   process.stderr.write(`${PREFIX} ${message}${suffix}\n`);
 }
+
+/** Service mode: one line per tool call. Never pass input content here beyond a validated repository name. */
+export function logToolCall(tool: string, repo: string | undefined, ms: number, outcome: "ok" | "error" | "threw"): void {
+  process.stderr.write(`${PREFIX} tool=${tool} repo=${repo ?? "-"} ms=${ms} outcome=${outcome}\n`);
+}
