@@ -389,6 +389,11 @@ export function formatTimeoutError(
   return `\`${tool}\` timed out after ${err.timeoutMs} ms and was killed. ${hint}`;
 }
 
+/** `RENOVATE_MCP_GIT_BIN` (test hook) or `git`. */
+export function gitBin(): string {
+  return process.env.RENOVATE_MCP_GIT_BIN || "git";
+}
+
 /**
  * Centralized message for when a Renovate CLI binary can't be spawned (ENOENT,
  * permission denied, etc.). Used by all tools that shell out so users get
@@ -397,9 +402,12 @@ export function formatTimeoutError(
  * deliberately broken `RENOVATE_BIN` override or a corrupted install.
  */
 export function formatMissingBinaryError(
-  tool: "renovate" | "renovate-config-validator",
+  tool: "renovate" | "renovate-config-validator" | "git",
   cause: Error,
 ): string {
+  if (tool === "git") {
+    return `Failed to run \`git\`: ${cause.message}. Service mode needs \`git\` on PATH to fetch repositories. Call the \`check_setup\` tool for a full diagnostic.`;
+  }
   const envKey = tool === "renovate" ? "RENOVATE_BIN" : "RENOVATE_CONFIG_VALIDATOR_BIN";
   return [
     `Failed to run \`${tool}\`: ${cause.message}.`,

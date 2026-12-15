@@ -340,6 +340,12 @@ describe("formatMissingBinaryError", () => {
     );
     expect(msg).toContain("RENOVATE_CONFIG_VALIDATOR_BIN");
   });
+
+  it("tells service mode to put git on PATH", () => {
+    expect(formatMissingBinaryError("git", new Error("spawn git ENOENT"))).toBe(
+      "Failed to run `git`: spawn git ENOENT. Service mode needs `git` on PATH to fetch repositories. Call the `check_setup` tool for a full diagnostic.",
+    );
+  });
 });
 
 describe("signal cleanup of tracked temp paths", () => {
