@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { makeFakeGit, startService, type ServiceSession } from "../helpers/serviceSession.js";
@@ -110,6 +110,15 @@ describe("service mode takes inline content only", () => {
     const r = await call("validate_config", {});
     expect(r.isError).toBe(true);
     expect(r.content[0]?.text).toBe("Pass `configContent`.");
+  });
+
+  it("keeps the scratch file path out of validate_config output", async () => {
+    for (const configContent of [{ extends: ["config:recommended"] }, { bogusKey: 1, extends: 5 }]) {
+      const blob = JSON.stringify(await call("validate_config", { configContent }));
+      expect(blob).not.toContain("renovate-mcp-");
+      expect(blob).not.toContain(tmpdir());
+      expect(blob).not.toContain(await realpath(tmpdir()));
+    }
   });
 
   it("works on inline content", async () => {

@@ -124,9 +124,13 @@ function replaceDeep<T>(value: T, relabel: (s: string) => string): T {
 function cloneRelabeler(dir: string, repo: string): (s: string) => string {
   const parent = path.dirname(dir);
   const unresolvedParent = path.join(tmpdir(), path.basename(parent));
-  const spellings = [...new Set([dir, parent, path.join(unresolvedParent, path.basename(dir)), unresolvedParent])]
-    .sort((a, b) => b.length - a.length);
-  return (s) => spellings.reduce((acc, from) => acc.replaceAll(from, repo), s);
+  return pathRelabeler([dir, parent, path.join(unresolvedParent, path.basename(dir)), unresolvedParent], repo);
+}
+
+/** Replaces every spelling in `paths` with `label`, longest first so a prefix is never half-replaced. */
+export function pathRelabeler(paths: string[], label: string): (s: string) => string {
+  const spellings = [...new Set(paths)].sort((a, b) => b.length - a.length);
+  return (s) => spellings.reduce((acc, from) => acc.replaceAll(from, label), s);
 }
 
 /** Run `body` on the repository directory. `label` is what messages should call it: `repoPath` in stdio, the `repo` name in service mode. */
