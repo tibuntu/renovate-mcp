@@ -2,8 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { runMigration } from "../lib/migrationWorker.js";
 import { configRecord, pathString } from "../lib/inputLimits.js";
-import { loadConfigFile, OFFLINE_READ_ONLY_ANNOTATIONS } from "../lib/toolInputs.js";
-import { z } from "zod";
+import { loadConfigFile, OFFLINE_READ_ONLY_ANNOTATIONS, stdioOnly, toolInput } from "../lib/toolInputs.js";
 
 export function registerMigrateConfig(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
@@ -12,16 +11,18 @@ export function registerMigrateConfig(server: McpServer, mode: ServerMode = STDI
       title: "Migrate Renovate config to current schema",
       annotations: OFFLINE_READ_ONLY_ANNOTATIONS,
       description:
-        "Apply Renovate's built-in config migrations (deprecated key renames, template-variable rewrites, packageRules consolidation, host-rules unification, etc.) to a config and return the migrated result. Pass either configPath (file on disk, JSON or JSON5) or configContent (inline JSON object). Returns { isMigrated, migrated, diff }. Does not write — chain with write_config to persist. First call has higher latency than other tools (Renovate's migration library cold-loads in a worker thread).",
-      inputSchema: z.object({
-        configPath: pathString("Absolute path to a config file to migrate").optional(),
+        mode.kind === "service"
+          ? "Apply Renovate's built-in config migrations (deprecated key renames, template-variable rewrites, packageRules consolidation, host-rules unification, etc.) to a config and return the migrated result. Pass configContent (inline JSON object). Returns { isMigrated, migrated, diff }. Does not write. First call has higher latency than other tools (Renovate's migration library cold-loads in a worker thread)."
+          : "Apply Renovate's built-in config migrations (deprecated key renames, template-variable rewrites, packageRules consolidation, host-rules unification, etc.) to a config and return the migrated result. Pass either configPath (file on disk, JSON or JSON5) or configContent (inline JSON object). Returns { isMigrated, migrated, diff }. Does not write — chain with write_config to persist. First call has higher latency than other tools (Renovate's migration library cold-loads in a worker thread).",
+      inputSchema: toolInput(mode, {
+        ...stdioOnly(mode, { configPath: pathString("Absolute path to a config file to migrate").optional() }),
         configContent: configRecord(
           "Inline config object to migrate",
         ).optional(),
       }),
     },
     async ({ configPath, configContent }) => {
-      const loaded = await loadConfigFile({ configPath, configContent });
+      const loaded = await loadConfigFile({ configPath, configContent }, mode);
       if (!loaded.ok) {
         return { isError: true, content: [{ type: "text", text: loaded.error }] };
       }

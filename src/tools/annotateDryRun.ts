@@ -13,10 +13,13 @@ import { configRecord, endpointString, pathString, reportRecord } from "../lib/i
 import { FETCH_PLATFORMS } from "../lib/presetResolver.js";
 import {
   hostTokensError,
-  loadConfigSource,
   MATCH_PREVIEW_DISCLAIMER,
   ANNOTATE_DRY_RUN_FAITHFUL_DISCLAIMER,
   NETWORK_READ_ONLY_ANNOTATIONS,
+  repoFields,
+  stdioOnly,
+  toolInput,
+  withConfigSource,
 } from "../lib/toolInputs.js";
 
 // Matcher-relevant fields we try to lift off each report upgrade entry.
@@ -80,22 +83,34 @@ export function registerAnnotateDryRun(server: McpServer, mode: ServerMode = STD
       title: "Attribute dry_run updates to packageRules",
       annotations: NETWORK_READ_ONLY_ANNOTATIONS,
       description:
-        "Given a `dry_run` report and a config, attribute EACH proposed update to the `packageRules` that matched it — answering \"which of my rules produced these updates?\". Stateless and offline: run `dry_run` first, then pass its report here (inline `report`, `reportPath`, or `logPath` — a Renovate JSON-lines debug log from a real bot run; same shapes as `dry_run_diff`) plus a config source (`repoPath` or `configContent`). Each update is matched with Renovate's REAL matchers in a worker thread against the facts present in the report; fields the report doesn't carry (e.g. datasource, depType) are reported under each update's `unevaluatable` and aggregated in `fieldGaps` rather than silently treated as non-matches. `rulesNeverMatched` flags likely-dead rules. Deprecated matcher keys are warned about — run migrate_config first. Run dry_run for full-fidelity confirmation.",
-      inputSchema: z.object({
+        mode.kind === "service"
+          ? "Given a `dry_run` report and a config, attribute EACH proposed update to the `packageRules` that matched it — answering \"which of my rules produced these updates?\". Stateless and offline: run `dry_run` first, then pass its report here (inline `report`) plus a config source (`repo` or `configContent`). Each update is matched with Renovate's REAL matchers in a worker thread against the facts present in the report; fields the report doesn't carry (e.g. datasource, depType) are reported under each update's `unevaluatable` and aggregated in `fieldGaps` rather than silently treated as non-matches. `rulesNeverMatched` flags likely-dead rules. Deprecated matcher keys are warned about — run migrate_config first. Run dry_run for full-fidelity confirmation."
+          : "Given a `dry_run` report and a config, attribute EACH proposed update to the `packageRules` that matched it — answering \"which of my rules produced these updates?\". Stateless and offline: run `dry_run` first, then pass its report here (inline `report`, `reportPath`, or `logPath` — a Renovate JSON-lines debug log from a real bot run; same shapes as `dry_run_diff`) plus a config source (`repoPath` or `configContent`). Each update is matched with Renovate's REAL matchers in a worker thread against the facts present in the report; fields the report doesn't carry (e.g. datasource, depType) are reported under each update's `unevaluatable` and aggregated in `fieldGaps` rather than silently treated as non-matches. `rulesNeverMatched` flags likely-dead rules. Deprecated matcher keys are warned about — run migrate_config first. Run dry_run for full-fidelity confirmation.",
+      inputSchema: toolInput(mode, {
         report: reportRecord(
-          "A Renovate dry-run report — the raw report (`{ repositories }`) or a full `dry_run` summary (`{ report }`); the tool unwraps `report` automatically. Use instead of reportPath.",
+          mode.kind === "service"
+            ? "A Renovate dry-run report — the raw report (`{ repositories }`) or a full `dry_run` summary (`{ report }`); the tool unwraps `report` automatically."
+            : "A Renovate dry-run report — the raw report (`{ repositories }`) or a full `dry_run` summary (`{ report }`); the tool unwraps `report` automatically. Use instead of reportPath.",
         ).optional(),
-        reportPath: pathString(
-          "Absolute path to a JSON file containing the report (pair with `dry_run`'s reportOutputPath). Use instead of report.",
-        ).optional(),
-        logPath: pathString(
-          "Absolute path to a Renovate JSON-lines debug log from a real run (`LOG_LEVEL=debug LOG_FORMAT=json`), read as a report. Use instead of report / reportPath.",
-        ).optional(),
-        repoPath: pathString(
-          "Absolute path to the repository root; the tool locates and expands its renovate config to get the packageRules. Use instead of configContent.",
-        ).optional(),
+        ...stdioOnly(mode, {
+          reportPath: pathString(
+            "Absolute path to a JSON file containing the report (pair with `dry_run`'s reportOutputPath). Use instead of report.",
+          ).optional(),
+          logPath: pathString(
+            "Absolute path to a Renovate JSON-lines debug log from a real run (`LOG_LEVEL=debug LOG_FORMAT=json`), read as a report. Use instead of report / reportPath.",
+          ).optional(),
+        }),
+        ...repoFields(
+          mode,
+          mode.kind === "service"
+            ? "Repository (`owner/repo`); the tool locates and expands its renovate config to get the packageRules. Use instead of configContent."
+            : "Absolute path to the repository root; the tool locates and expands its renovate config to get the packageRules. Use instead of configContent.",
+          { optional: true },
+        ),
         configContent: configRecord(
-          "Inline config object whose packageRules to attribute against. Use instead of repoPath.",
+          mode.kind === "service"
+            ? "Inline config object whose packageRules to attribute against. Use instead of repo."
+            : "Inline config object whose packageRules to attribute against. Use instead of repoPath.",
         ).optional(),
         externalPresets: z
           .boolean()
@@ -103,24 +118,26 @@ export function registerAnnotateDryRun(server: McpServer, mode: ServerMode = STD
           .describe(
             "When true, fetch external presets (github>, gitlab>, gitea>, forgejo>) so their packageRules are included — same semantics as resolve_config. Default false.",
           ),
-        endpoint: endpointString(
-          "API base URL that `local>` presets are fetched from (with `platform`) — same semantics as resolve_config.",
-        ).optional(),
-        platform: z
-          .enum(FETCH_PLATFORMS)
-          .optional()
-          .describe("The platform `local>` presets live on — same semantics as resolve_config (routes only; never moves a token)."),
+        ...stdioOnly(mode, {
+          endpoint: endpointString(
+            "API base URL that `local>` presets are fetched from (with `platform`) — same semantics as resolve_config.",
+          ).optional(),
+          platform: z
+            .enum(FETCH_PLATFORMS)
+            .optional()
+            .describe("The platform `local>` presets live on — same semantics as resolve_config (routes only; never moves a token)."),
+        }),
       }),
     },
-    async ({ report, reportPath, logPath, repoPath, configContent, externalPresets, endpoint, platform }) => {
-      const input = await resolveReportInput({ report, reportPath, logPath });
+    async (args, ctx) => {
+      const { report, reportPath, logPath, externalPresets, endpoint, platform } = args;
+      const input = await resolveReportInput({ report, reportPath, logPath }, { followPointers: mode.kind === "stdio" });
       if (!input.ok) return { isError: true, content: [{ type: "text", text: input.error }] };
       const reportValue = input.value;
       const reportSource = input.source;
 
       // Resolve the config's effective packageRules.
-      const src = await loadConfigSource({ repoPath, configContent });
-      if ("error" in src) return { isError: true, content: [{ type: "text", text: src.error }] };
+      return withConfigSource(mode, args, ctx?.mcpReq.signal, async (src) => {
       const tokensError = hostTokensError(externalPresets);
       if (tokensError) return { isError: true, content: [{ type: "text", text: tokensError }] };
       const { packageRules, warnings: presetWarnings } = await resolvePackageRules(src.config, {
@@ -208,6 +225,7 @@ export function registerAnnotateDryRun(server: McpServer, mode: ServerMode = STD
           },
         ],
       };
+      });
     },
   );
 }

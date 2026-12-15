@@ -5,6 +5,7 @@ import { runScheduleExplain, SCHEDULE_HORIZON_DAYS } from "../lib/scheduleWorker
 import {
   EXPLAIN_SCHEDULE_FAITHFUL_DISCLAIMER,
   OFFLINE_READ_ONLY_ANNOTATIONS,
+  toolInput,
 } from "../lib/toolInputs.js";
 import { errorResult, structuredResult } from "../lib/toolResults.js";
 
@@ -13,7 +14,7 @@ const scheduleEntry = z.string().max(256);
 const RENOVATE_BEHAVIOR_ON_INVALID =
   "Renovate logs this as a warning and then ignores the schedule entirely — the branch is treated as `at any time` and updated on every run.";
 
-const inputSchema = z.object({
+const inputShape = {
   schedule: z
     .union([scheduleEntry, z.array(scheduleEntry).max(32)])
     .describe("The schedule to explain — a string or an array of strings, exactly as written in the config."),
@@ -34,7 +35,8 @@ const inputSchema = z.object({
     .max(50)
     .optional()
     .describe("How many upcoming windows to return (1–50, default 5)."),
-});
+};
+const inputSchema = z.object(inputShape);
 
 const instant = z.object({ utc: z.string(), local: z.string() });
 
@@ -118,7 +120,7 @@ export function registerExplainSchedule(server: McpServer, mode: ServerMode = ST
       annotations: OFFLINE_READ_ONLY_ANNOTATIONS,
       description:
         "Offline: given a Renovate `schedule` (later-text like `before 4am on Monday` or cron with `*` minutes; a string or array, the same shape as the `schedule` / `automergeSchedule` options and a packageRules entry's `schedule`) and an optional `timezone`, report whether it is active at `from` (default: now) and the next `count` run windows (default 5) as ISO timestamps in both UTC and the timezone. Evaluated with Renovate's own parser and matcher in a worker thread by probing every hour over a 366-day horizon, so the windows match what Renovate's isScheduledNow decides. An invalid schedule or timezone returns `valid: false` with Renovate's own message plus the reminder that Renovate then runs at any time. Without `timezone` the schedule is evaluated in UTC — what Renovate does when the config has no `timezone` and its runner's clock is UTC. Renovate only starts work on a run that falls inside a window, so the real PR time also depends on how often it runs.",
-      inputSchema,
+      inputSchema: toolInput(mode, inputShape),
       outputSchema,
     },
     handler,

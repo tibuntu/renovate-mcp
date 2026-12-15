@@ -1,8 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { describeVersion, getVersionInfo } from "../lib/version.js";
-import { OFFLINE_READ_ONLY_ANNOTATIONS } from "../lib/toolInputs.js";
-import { z } from "zod";
+import { OFFLINE_READ_ONLY_ANNOTATIONS, toolInput } from "../lib/toolInputs.js";
 
 export function registerGetVersion(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
@@ -12,7 +11,7 @@ export function registerGetVersion(server: McpServer, mode: ServerMode = STDIO_M
       annotations: OFFLINE_READ_ONLY_ANNOTATIONS,
       description:
         "Report the renovate-mcp server version and whether it's a released build (running from node_modules) or a local/dev build (typically launched via `command: node` against a checkout). Useful when the user asks which version is wired up.",
-      inputSchema: z.object({}),
+      inputSchema: toolInput(mode, {}),
     },
     async () => {
       const info = getVersionInfo();

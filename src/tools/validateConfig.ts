@@ -14,7 +14,7 @@ import {
   validatorTimeoutMs,
 } from "../lib/renovateCli.js";
 import { configRecord, pathString } from "../lib/inputLimits.js";
-import { checkConfigFileInput, configPathFormatError, OFFLINE_READ_ONLY_ANNOTATIONS } from "../lib/toolInputs.js";
+import { checkConfigFileInput, configPathFormatError, OFFLINE_READ_ONLY_ANNOTATIONS, stdioOnly, toolInput } from "../lib/toolInputs.js";
 
 export function registerValidateConfig(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
@@ -23,9 +23,13 @@ export function registerValidateConfig(server: McpServer, mode: ServerMode = STD
       title: "Validate Renovate config",
       annotations: OFFLINE_READ_ONLY_ANNOTATIONS,
       description:
-        "Validate a Renovate configuration against the official schema using renovate-config-validator. Pass either configPath (file on disk) or configContent (inline JSON object). Validates as a repo config by default; set configType to \"global\" for a self-hosted global config. Returns validation output and a boolean `valid`.",
-      inputSchema: z.object({
-        configPath: pathString("Absolute path to a config file to validate (.json, .json5, .jsonc, .yaml, .yml or .renovaterc)").optional(),
+        mode.kind === "service"
+          ? "Validate a Renovate configuration against the official schema using renovate-config-validator. Pass configContent (inline JSON object). Validates as a repo config by default; set configType to \"global\" for a self-hosted global config. Returns validation output and a boolean `valid`."
+          : "Validate a Renovate configuration against the official schema using renovate-config-validator. Pass either configPath (file on disk) or configContent (inline JSON object). Validates as a repo config by default; set configType to \"global\" for a self-hosted global config. Returns validation output and a boolean `valid`.",
+      inputSchema: toolInput(mode, {
+        ...stdioOnly(mode, {
+          configPath: pathString("Absolute path to a config file to validate (.json, .json5, .jsonc, .yaml, .yml or .renovaterc)").optional(),
+        }),
         configContent: configRecord(
           "Inline config object to validate (written to a temp file)",
         ).optional(),
@@ -42,7 +46,7 @@ export function registerValidateConfig(server: McpServer, mode: ServerMode = STD
       }),
     },
     async ({ configPath, configContent, configType, strict }) => {
-      const inputError = checkConfigFileInput({ configPath, configContent });
+      const inputError = checkConfigFileInput({ configPath, configContent }, mode);
       if (inputError) return { isError: true, content: [{ type: "text", text: inputError }] };
 
       const formatError = configPath !== undefined ? configPathFormatError(configPath) : null;
