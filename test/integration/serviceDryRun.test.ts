@@ -1,0 +1,175 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { existsSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { makeFakeGit, startService, type ServiceSession } from "../helpers/serviceSession.js";
+
+type Result = { isError?: boolean; content: Array<{ type: string; text: string }> };
+const text = (r: Result) => r.content.map((c) => c.text).join("\n");
+const LEAK = /renovate-mcp-fetch-|renovate-mcp-copy|renovate-mcp-dryrun-|renovate-mcp-report-|renovate-mcp-hostrules-|\/tmp\/|\/var\/folders\//;
+
+// Dumps argv, cwd and the config Renovate would read in its cwd; writes a
+// report naming its cwd. A `FAIL` file in the repo makes it print every path
+// it knows to stderr and exit 1, so the logTail path is exercised too.
+const FAKE_RENOVATE = `
+import { writeFileSync, readFileSync, existsSync } from "node:fs";
+const args = process.argv.slice(2);
+if (args.includes("--version")) {
+  process.stdout.write("43.0.0\\n");
+  process.exit(0);
+}
+const cfg = existsSync("renovate.json") ? readFileSync("renovate.json", "utf8") : null;
+writeFileSync(process.env.FAKE_RENOVATE_ARGV_DUMP, JSON.stringify({ argv: args, cwd: process.cwd(), config: cfg }));
+const sleepMs = Number(process.env.FAKE_RENOVATE_SLEEP_MS || 0);
+if (sleepMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, sleepMs);
+const report = args.find((a) => a.startsWith("--report-path=")).slice("--report-path=".length);
+if (existsSync("FAIL")) {
+  process.stderr.write("cwd " + process.cwd() + " report " + report + " config " + process.env.RENOVATE_CONFIG_FILE + "\\n");
+  process.exit(1);
+}
+writeFileSync(report, JSON.stringify({ repositories: { local: { cwd: process.cwd(), packageFiles: {} } } }));
+`;
+
+let root: string;
+let argvDump: string;
+let baseEnv: NodeJS.ProcessEnv;
+
+async function service(env: NodeJS.ProcessEnv = {}) {
+  const s = await startService({ ...baseEnv, ...env });
+  const callRaw = (name: string, args: Record<string, unknown>, meta?: Record<string, unknown>) =>
+    s.request<Result>("tools/call", { name, arguments: args, ...(meta ? { _meta: meta } : {}) });
+  const call = async (name: string, args: Record<string, unknown>): Promise<Result> => {
+    const r = await callRaw(name, args);
+    if (r.error) throw new Error(JSON.stringify(r.error));
+    return r.result!;
+  };
+  return { s, call, callRaw };
+}
+
+beforeAll(async () => {
+  root = await mkdtemp(path.join(tmpdir(), "svc-dry-run-"));
+  const src = path.join(root, "src");
+  await mkdir(path.join(src, "acme/app"), { recursive: true });
+  await mkdir(path.join(src, "acme/fail"), { recursive: true });
+  await writeFile(path.join(src, "acme/app/renovate.json"), '{"extends":["config:recommended"]}');
+  await writeFile(path.join(src, "acme/app/package.json"), '{"name":"app","version":"1.0.0"}');
+  await writeFile(path.join(src, "acme/fail/FAIL"), "");
+  const fake = path.join(root, "fake-renovate.mjs");
+  await writeFile(fake, `#!${process.execPath}\n${FAKE_RENOVATE}`);
+  await chmod(fake, 0o755);
+  argvDump = path.join(root, "argv.json");
+  baseEnv = {
+    RENOVATE_MCP_GIT_BIN: await makeFakeGit(root),
+    FAKE_GIT_SOURCE: src,
+    RENOVATE_BIN: fake,
+    FAKE_RENOVATE_ARGV_DUMP: argvDump,
+    GITHUB_TOKEN: "ghp_it",
+    RENOVATE_TOKEN: "rt_it",
+  };
+});
+
+afterAll(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+beforeEach(async () => {
+  await rm(argvDump, { force: true });
+});
+
+describe("service dry_run", () => {
+  let svc: Awaited<ReturnType<typeof service>>;
+  beforeAll(async () => {
+    svc = await service();
+  });
+  afterAll(async () => {
+    await svc?.s.close();
+  });
+
+  it("forces platform=local although RENOVATE_PLATFORM is github", async () => {
+    const r = await svc.call("dry_run", { repo: "acme/app" });
+    const dump = JSON.parse(await readFile(argvDump, "utf8"));
+    expect(dump.argv).toContain("--platform=local");
+    expect(dump.argv.join(" ")).not.toMatch(/--platform=github|--token/);
+    expect(dump.cwd).toMatch(/renovate-mcp-/);
+    expect(r.isError).toBeFalsy();
+    const summary = JSON.parse(text(r));
+    expect(summary).toMatchObject({ ok: true, platformSource: "service", effectivePlatform: "local", configSource: "repo" });
+    expect(summary.report.repositories.local.cwd).toBe("acme/app");
+    expect(JSON.stringify(summary.warnings ?? [])).not.toContain("RENOVATE_PLATFORM");
+    expect(JSON.stringify(r)).not.toMatch(LEAK);
+  });
+
+  it("names no server path on a failed run either", async () => {
+    const r = await svc.call("dry_run", { repo: "acme/fail" });
+    expect(r.isError).toBe(true);
+    const summary = JSON.parse(text(r));
+    expect(summary.logTail).toContain("cwd acme/fail");
+    expect(JSON.stringify(r)).not.toMatch(LEAK);
+  });
+
+  const sampleValue: Record<string, unknown> = {
+    platform: "github",
+    endpoint: "https://ghe.example.com/api/v3/",
+    token: "t",
+    repository: "acme/app",
+    hostRules: [{ matchHost: "x.example", token: "t" }],
+    reportOutputPath: "/tmp/report.json",
+    baseBranches: ["main"],
+    presetPlatform: "github",
+    readConfigFromBaseBranch: true,
+    repoPath: "/etc",
+  };
+  it.each(Object.keys(sampleValue))("rejects the removed input %s", async (key) => {
+    const r = await svc.callRaw("dry_run", { repo: "acme/app", [key]: sampleValue[key] });
+    expect(r.error ?? r.result?.isError).toBeTruthy();
+    expect(existsSync(argvDump)).toBe(false);
+  });
+
+  it("has none of the removed inputs in its schema", async () => {
+    const r = await svc.s.request<{ tools: Array<{ name: string; description: string; inputSchema: unknown }> }>("tools/list");
+    const tool = r.result!.tools.find((t) => t.name === "dry_run")!;
+    const props = Object.keys((tool.inputSchema as { properties: Record<string, unknown> }).properties);
+    for (const key of Object.keys(sampleValue)) expect(props).not.toContain(key);
+    expect(props).toEqual(expect.arrayContaining(["repo", "ref", "configContent"]));
+    expect(tool.description).not.toMatch(/repoPath|reportOutputPath|presetPlatform|`platform`|`token`/);
+  });
+
+  it("runs a configContent draft", async () => {
+    const draft = { extends: ["config:best-practices"], labels: ["deps"] };
+    const r = await svc.call("dry_run", { repo: "acme/app", configContent: draft });
+    expect(r.isError).toBeFalsy();
+    const dump = JSON.parse(await readFile(argvDump, "utf8"));
+    expect(JSON.parse(dump.config)).toEqual(draft);
+    const summary = JSON.parse(text(r));
+    expect(summary.configSource).toBe("input");
+    expect(summary.report.repositories.local.cwd).toBe("acme/app");
+    expect(JSON.stringify(r)).not.toMatch(LEAK);
+  });
+
+  it("streams progress before the result", async () => {
+    const res = await svc.callRaw("dry_run", { repo: "acme/app" }, { progressToken: "p1" });
+    expect(res.result?.isError).toBeFalsy();
+    const progress = res.notifications.filter((n) => n.method === "notifications/progress");
+    expect(progress.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(progress)).not.toMatch(LEAK);
+  });
+});
+
+describe("service dry_run concurrency", () => {
+  it("refuses the run over the cap and frees the slot", async () => {
+    const svc = await service({ RENOVATE_MCP_MAX_CONCURRENT_RUNS: "1", FAKE_RENOVATE_SLEEP_MS: "1500" });
+    try {
+      const first = svc.call("dry_run", { repo: "acme/app" });
+      await sleep(500);
+      const second = await svc.call("dry_run", { repo: "acme/app" });
+      expect(second.isError).toBe(true);
+      expect(text(second)).toBe("Service is busy: 1 dry runs are already in flight. Retry shortly.");
+      expect((await first).isError).toBeFalsy();
+      expect((await svc.call("dry_run", { repo: "acme/app" })).isError).toBeFalsy();
+    } finally {
+      await svc.s.close();
+    }
+  });
+});
