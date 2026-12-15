@@ -14,7 +14,7 @@ import {
   validatorTimeoutMs,
 } from "../lib/renovateCli.js";
 import { configRecord, pathString } from "../lib/inputLimits.js";
-import { checkConfigFileInput, configPathFormatError, OFFLINE_READ_ONLY_ANNOTATIONS, pathRelabeler, stdioOnly, toolInput } from "../lib/toolInputs.js";
+import { boundaryRelabeler, checkConfigFileInput, configPathFormatError, OFFLINE_READ_ONLY_ANNOTATIONS, pathRelabeler, serverPathMap, stdioOnly, toolInput } from "../lib/toolInputs.js";
 
 export function registerValidateConfig(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
@@ -83,11 +83,11 @@ export function registerValidateConfig(server: McpServer, mode: ServerMode = STD
         const valid = result.exitCode === 0;
         let output = (result.stdout + result.stderr).trim();
         if (mode.kind === "service" && configPath === undefined) {
-          // The scratch file's path is server-internal: name it `configContent`, and drop any temp-dir prefix left over.
+          // The scratch file's path is server-internal: name it `configContent`, then hide any other server path as dry_run does.
           const real = await fs.realpath(target).catch(() => target!);
           const tmpDirs = [tmpdir(), await fs.realpath(tmpdir()).catch(() => tmpdir())];
           output = pathRelabeler(tmpDirs.map((d) => path.join(d, path.basename(target!))).concat(real, target), "configContent")(output);
-          output = pathRelabeler(tmpDirs, "")(output);
+          output = boundaryRelabeler(serverPathMap())(output);
         }
         const payload: Record<string, unknown> = { valid, output };
         if (result.runtimeWarnings.length > 0) {

@@ -399,4 +399,23 @@ describe("boundaryRelabeler / serverPathMap", () => {
     expect(map.has("rel")).toBe(false);
     expect(map.get(tmpdir())).toBe("<tmp>");
   });
+  it("drops a trailing slash from an env path", () => {
+    const map = new Map(serverPathMap({ RENOVATE_CACHE_DIR: "/opt/c/" }));
+    expect(map.get("/opt/c")).toBe("<renovate-cache>");
+    expect(boundaryRelabeler([...map])("cache at /opt/c/x")).toBe("cache at <renovate-cache>/x");
+  });
+  it("leaves a path alone inside a longer path or URL", () => {
+    const relabel = boundaryRelabeler([["/tmp", "<tmp>"], ["/home/node", "<home>"]]);
+    for (const s of ["docker/tmp/Dockerfile", "https://example.com/tmp/x", "@scope/tmp", "apps/home/node/x", "../tmp/x", "~/tmp", "/tmp.x"]) {
+      expect(relabel(s)).toBe(s);
+    }
+  });
+  it("relabels a path at a start, after a delimiter, and before a full stop", () => {
+    const relabel = boundaryRelabeler([["/tmp", "<tmp>"]]);
+    expect(relabel("/tmp/x")).toBe("<tmp>/x");
+    expect(relabel('"/tmp/x"')).toBe('"<tmp>/x"');
+    expect(relabel("path=/tmp/x (/tmp) [/tmp],/tmp")).toBe("path=<tmp>/x (<tmp>) [<tmp>],<tmp>");
+    expect(relabel("PATH=/usr/bin:/tmp/x and file:///tmp/y")).toBe("PATH=/usr/bin:<tmp>/x and file://<tmp>/y");
+    expect(relabel("wrote to /tmp.")).toBe("wrote to <tmp>.");
+  });
 });

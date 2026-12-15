@@ -23,7 +23,10 @@ if (args.includes("--version")) {
 const cfg = existsSync("renovate.json") ? readFileSync("renovate.json", "utf8") : null;
 writeFileSync(process.env.FAKE_RENOVATE_ARGV_DUMP, JSON.stringify({ argv: args, cwd: process.cwd(), config: cfg }));
 const sleepMs = Number(process.env.FAKE_RENOVATE_SLEEP_MS || 0);
-if (sleepMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, sleepMs);
+if (sleepMs > 0) {
+  process.getBuiltinModule("node:fs").writeSync(1, JSON.stringify({ msg: "Working in " + process.cwd() }) + "\\n");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, sleepMs);
+}
 const report = args.find((a) => a.startsWith("--report-path=")).slice("--report-path=".length);
 if (existsSync("FAIL")) {
   process.stderr.write("cwd " + process.cwd() + " report " + report + " config " + process.env.RENOVATE_CONFIG_FILE + "\\n");
@@ -186,6 +189,21 @@ describe("service dry_run concurrency", () => {
       await svc.s.close();
     }
   });
+});
+
+describe("service dry_run progress", () => {
+  it("names the repo, not the clone, in a logged message", async () => {
+    const svc = await service({ FAKE_RENOVATE_SLEEP_MS: "7000" });
+    try {
+      const res = await svc.callRaw("dry_run", { repo: "acme/app" }, { progressToken: "p2" });
+      expect(res.result?.isError).toBeFalsy();
+      const progress = JSON.stringify(res.notifications.filter((n) => n.method === "notifications/progress"));
+      expect(progress).toContain("Working in acme/app");
+      expect(progress).not.toMatch(LEAK);
+    } finally {
+      await svc.s.close();
+    }
+  }, 60_000);
 });
 
 describe("service dry_run spawn error", () => {

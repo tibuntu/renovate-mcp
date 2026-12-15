@@ -153,8 +153,11 @@ function realpathOrSelf(p: string): string {
 
 /**
  * One pass over `map`, longest `from` first, so a replaced span is never
- * matched again. A `from` only matches where no path-name character follows
- * (`/tmp` never touches `/tmpl`); one-character entries such as `/` are dropped.
+ * matched again. A `from` only matches as a whole path: not after a
+ * path-name character (`docker/tmp`, `example.com/tmp`, `~/tmp` stay) and not
+ * before one (`/tmpl`, `/tmp.x` stay; a sentence-ending full stop is fine).
+ * After `/` or `:` it does match, so `file:///tmp` and PATH-style lists are
+ * covered. One-character entries such as `/` are dropped.
  */
 export function boundaryRelabeler(map: Array<[from: string, to: string]>): (s: string) => string {
   const lookup = new Map(map.filter(([from]) => from.length > 1));
@@ -162,7 +165,7 @@ export function boundaryRelabeler(map: Array<[from: string, to: string]>): (s: s
   const alternatives = [...lookup.keys()]
     .sort((a, b) => b.length - a.length)
     .map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const re = new RegExp(`(?:${alternatives.join("|")})(?![\\w.-])`, "g");
+  const re = new RegExp(`(?<![\\w.@~-])(?:${alternatives.join("|")})(?![\\w-]|\\.\\w)`, "g");
   return (s) => s.replace(re, (m) => lookup.get(m)!);
 }
 
@@ -175,7 +178,8 @@ export function serverPathMap(env: NodeJS.ProcessEnv = process.env): Array<[stri
     [tmpdir(), "<tmp>"],
   ];
   return entries.flatMap(([p, label]): Array<[string, string]> =>
-    p && path.isAbsolute(p) ? [[p, label], [realpathOrSelf(p), label]] : [],
+    // path.resolve drops a trailing slash (RENOVATE_CACHE_DIR=/opt/c/).
+    p && path.isAbsolute(p) ? [[path.resolve(p), label], [realpathOrSelf(p), label]] : [],
   );
 }
 

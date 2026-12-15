@@ -275,6 +275,7 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
         configContent,
       }: Input & { repoPath: string },
       ctx: ServerContext | undefined,
+      label: string = repoPath,
     ): Promise<CallToolResult> => {
       if (endpoint !== undefined) {
         const blocked = validateEndpoint(endpoint);
@@ -611,11 +612,12 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
       // caller's repoPath instead, everywhere, and scrub secrets on top.
       // Service mode also hides every other server path: the temp files, the
       // Renovate binary, cache/base dir, $HOME and tmpdir. The clone dir and
-      // its parent are kept as they are so withRepo can turn them into the
-      // repo name. Rebuilt per call: hostRulesConfigPath is set later.
+      // its parent become the repo name here already, as progress
+      // notifications never pass through withRepo. Rebuilt per call:
+      // hostRulesConfigPath is set later.
       const hide = (text: string): string =>
         boundaryRelabeler([
-          ...[repoPath, path.dirname(repoPath)].flatMap((p) => tmpSpellings(p).map((s): [string, string] => [s, p])),
+          ...[repoPath, path.dirname(repoPath)].flatMap((p) => tmpSpellings(p).map((s): [string, string] => [s, label])),
           ...[reportPath, hostRulesConfigPath ?? ""].flatMap(tmpSpellings).map((s): [string, string] => [s, "<temp file>"]),
           ...(tool.prefixArgs.length
             ? ([[tool.cmd, "node"], [tool.prefixArgs[0]!, "renovate"]] as Array<[string, string]>)
@@ -977,7 +979,7 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
         return errorResult(`Service is busy: ${mode.service.runs.max} dry runs are already in flight. Retry shortly.`);
       }
       try {
-        return await withRepo(mode, input, ctx?.mcpReq.signal, (dir) => runDryRun({ ...input, repoPath: dir }, ctx));
+        return await withRepo(mode, input, ctx?.mcpReq.signal, (dir, label) => runDryRun({ ...input, repoPath: dir }, ctx, label));
       } finally {
         release();
       }
