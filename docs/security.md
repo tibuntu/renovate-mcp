@@ -74,6 +74,23 @@ The service refuses to start (exit 1, one line on stderr, never listens) when `R
 | `RENOVATE_ENDPOINT` | platform's public API | Home API endpoint for a self-hosted platform. |
 | existing token variables | | Unchanged: `RENOVATE_TOKEN`, `<PLATFORM>_TOKEN`, `GITHUB_COM_TOKEN`, `RENOVATE_MCP_HOST_TOKENS`. |
 
+#### Service mode: trust model, fetch hardening and the pointer rule
+
+The shared token's scope is the security boundary; the allowlist is a second line (full model in [Deployment — Trust model](deployment.md#trust-model), decision in [ADR-0010](adrs/0010-service-mode-and-its-trust-model.md)). Give the service a read-only, minimally scoped token. `RENOVATE_MCP_ALLOWED_REPOS` is checked before any repository fetch, but it does not bound preset fetches (`externalPresets: true` with a `local>` preset reads with the shared token whatever the list says) nor what Renovate reaches through a repository's own config. `dry_run` keeps `mode: "full"`, which can make Renovate run package-manager or artifact tooling on the fetched content inside the service, whose environment holds the shared tokens: one more reason for the read-only token and for restricting egress.
+
+No service-mode input names a server path, carries a credential or chooses a host (a guard test enforces the rule). The [ADR-0008](adrs/0008-host-scoped-credentials.md) consequence follows: in service mode no call input reaches routing at all. The `local>` route and every token binding come from the server env, `RENOVATE_PLATFORM` and `RENOVATE_ENDPOINT`.
+
+Repository fetch (`src/lib/repoFetch.ts`, the only way a repository reaches service mode):
+
+- `repo` and `ref` are validated first (path segments of `[A-Za-z0-9._-]`, no empty, `.` or `..` segment, no leading `-`, byte limits), then the allowlist, then the network.
+- `git clone --depth 1 --single-branch --no-tags --no-recurse-submodules --template=` over `https` only (`GIT_ALLOW_PROTOCOL=https`), `core.symlinks=false` (a repository cannot carry `x -> /proc/self/environ` and have a tool return it; symlinks are never materialised), hooks off (`core.hooksPath=/dev/null`), no system or global git config, no credential helper, no prompts, no LFS download, redirects not followed. Every inherited `GIT_*` variable is dropped.
+- The token reaches git through the environment as a Basic-auth `extraHeader` scoped to the clone base URL. It is never in the URL, on the command line or in the clone's `.git/config`. The clone uses the platform token for the home host (`RENOVATE_TOKEN`, then the platform's own variable, or a `RENOVATE_MCP_HOST_TOKENS` entry); `GITHUB_COM_TOKEN` never clones.
+- The clone runs in a fresh mode-0700 temporary directory registered with the temp sweep, with a 120 s timeout, and the existing copy caps (50,000 files, 512 MiB) apply to the result.
+- Every failed clone returns one message, so a caller cannot tell a missing repository from one the token cannot read. git's own stderr is scrubbed of token values and logged, never returned.
+- Server paths are replaced in every output by the repo name or placeholders such as `<tmp>`, `<home>` and `<renovate-cache>`.
+
+The pointer rule: an inline `report` is never followed as a pointer. A `reportPath` key inside an inline report is read as a file in stdio (`resolveReportInput`, and `dry_run_diff`'s own resolver); in service mode both treat it as ignored data, so a report cannot be made to read a server file.
+
 ### Test/debug hooks — never set these in production
 
 `RENOVATE_MCP_MIGRATION_WORKER_ENTRY`, `RENOVATE_MCP_MERGE_WORKER_ENTRY`, `RENOVATE_MCP_PACKAGE_RULES_WORKER_ENTRY`, `RENOVATE_MCP_SCHEDULE_WORKER_ENTRY`, and `RENOVATE_MCP_PRESET_FLATTEN_WORKER_ENTRY` redirect which compiled worker file `migrate_config`, `resolve_config`/`explain_config`, `test_package_rules`/`annotate_dry_run`/`explain_dependency`, `explain_schedule`, and `dry_run`'s local-preset flattening spawn, respectively. The flattening worker receives the env tokens as host rules, so redirecting it hands them to whatever file it names. The test suite points them at the compiled `dist/lib/*WorkerImpl.js` files so vitest's TS-source worker entry (which has no sibling `.js` until after a build) still resolves. Because they redirect which code actually executes, treat them like any other code-injection vector — never set them outside the test suite.

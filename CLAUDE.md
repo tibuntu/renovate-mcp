@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-MCP server that helps users design Renovate configurations interactively. TypeScript, Node `^24.22.3 || ^26.13.1` (aligns with Renovate's own engine requirement), built with `@modelcontextprotocol/server` 2.x (the MCP TypeScript SDK v2), stdio transport.
+MCP server that helps users design Renovate configurations interactively. TypeScript, Node `^24.22.3 || ^26.13.1` (aligns with Renovate's own engine requirement), built with `@modelcontextprotocol/server` 2.x (the MCP TypeScript SDK v2). Two transports: stdio (default) and an HTTP service mode (`renovate-mcp serve`).
 
 The surface is intentionally small; tools, resources and prompts are listed in `README.md`. Don't grow it without a tracked decision (`docs/roadmap.md`).
 
@@ -35,7 +35,7 @@ Two tsconfigs: the root `tsconfig.json` includes both `src/` and `test/` and is 
 ## Invariants
 
 - Never import `renovate` in the main process. The CLI goes through `src/lib/renovateCli.ts`; library exports run only in worker threads through `runRenovateWorker` (`src/lib/renovateWorker.ts`). A new worker carve-out needs its own ADR. The generator scripts (`scripts/generate-*.mjs`) and code under `test/` may import it.
-- One `register<Name>(server)` function per file under `src/tools/`, `src/resources/`, `src/prompts/`, wired in `src/index.ts`.
+- One `register<Name>(server, mode)` function per file under `src/tools/`, `src/resources/`, `src/prompts/`, wired in `src/server.ts`.
 - Shared input rules live in `src/lib/toolInputs.ts`. Add a rule there, not per tool.
 - Config discovery lives in `src/lib/configLocations.ts` and mirrors Renovate's order; a drift test guards the list.
 - `write_config` is temp file, validate, atomic rename. Never a direct write. `force: true` still uses the rename.
@@ -46,6 +46,10 @@ Two tsconfigs: the root `tsconfig.json` includes both `src/` and `test/` and is 
 - User regexes and JSONata run only in the timeout-guarded worker. The main process never loads `jsonata`.
 - `resolve_config` never shells out and does no network I/O unless `externalPresets: true`. `endpoint` routes `local>` presets only.
 - Spawn errors reach users only through `formatMissingBinaryError`.
+- Service mode registers no input that names a server path, carries a credential or chooses a host. A guard test enforces it.
+- Repositories reach service mode only through `src/lib/repoFetch.ts`. Symlinks are never materialised.
+- The allowlist is checked before any repository fetch. It is not a boundary for preset fetches; the shared token's scope is.
+- Service-mode tool results contain no server path.
 - Integration tests use real stdio sessions and fake binaries. No `vi.mock` of `child_process`.
 - `src/data/*.generated.ts` are generated. Regenerate, never hand-edit.
 - `jsonata` is pinned to Renovate's exact pin; `minimatch` stays on Renovate's major.
@@ -60,6 +64,7 @@ Two tsconfigs: the root `tsconfig.json` includes both `src/` and `test/` and is 
 | `preview_custom_manager` | ADR-0003, `docs/tools.md#preview_custom_manager`, `docs/architecture.md#jsonata-worker-isolation` |
 | `suggest_presets` | ADR-0005 |
 | Tokens, hosts, `endpoint`, `platform` | ADR-0008, `docs/security.md` |
+| Service mode, `serve`, `repoFetch`, the allowlist | ADR-0010, `docs/deployment.md`, `docs/security.md` |
 | `dry_run` | ADR-0009, `docs/tools.md#dry_run`, `docs/operations.md` |
 | Presets, options, managers, datasources data | `docs/architecture.md#preset-catalogue`, `docs/development.md#snapshot-files` |
 | CI, weekly drift run, releases | `docs/development.md` |
