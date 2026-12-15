@@ -131,13 +131,17 @@ export function reportPointer(input: Record<string, unknown>): string | undefine
 /**
  * The report input shared by annotate_dry_run and explain_dependency: exactly
  * one of an inline `report`, a `reportPath` or a `logPath`. An inline `report`
- * that is only a pointer to a saved report is followed, as in dry_run_diff.
+ * that is only a pointer to a saved report is followed, as in dry_run_diff,
+ * unless `followPointers` is false (service mode: no server-side file reads).
  */
-export async function resolveReportInput(input: {
-  report?: unknown;
-  reportPath?: string;
-  logPath?: string;
-}): Promise<{ ok: true; value: unknown; source: ReportSource } | { ok: false; error: string }> {
+export async function resolveReportInput(
+  input: {
+    report?: unknown;
+    reportPath?: string;
+    logPath?: string;
+  },
+  options: { followPointers?: boolean } = {},
+): Promise<{ ok: true; value: unknown; source: ReportSource } | { ok: false; error: string }> {
   const given = (["report", "reportPath", "logPath"] as const).filter((k) => input[k] !== undefined && input[k] !== "");
   if (given.length === 0) {
     return {
@@ -149,7 +153,8 @@ export async function resolveReportInput(input: {
   if (given.length === 2) return { ok: false, error: `Pass either ${given[0]} or ${given[1]}, not both.` };
   if (given.length > 2) return { ok: false, error: "Pass only one of report, reportPath or logPath." };
   const reportPath =
-    input.reportPath || (isRecord(input.report) ? reportPointer(input.report) : undefined);
+    input.reportPath ||
+    (options.followPointers !== false && isRecord(input.report) ? reportPointer(input.report) : undefined);
   const loaded = input.logPath
     ? await readLogPath(input.logPath)
     : reportPath

@@ -1,9 +1,14 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import JSON5 from "json5";
-import type { ToolAnnotations } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/server";
 import { locateConfig } from "./configLocations.js";
 import { parseHostTokens } from "./hostTokens.js";
+import { pathString, refString, repoString } from "./inputLimits.js";
+import { fetchRepo } from "./repoFetch.js";
+import type { ServerMode } from "./serverMode.js";
+import { errorResult } from "./toolResults.js";
 import { isRecord } from "./util.js";
 
 // MCP tool annotations (documented in docs/tools.md). Every tool except
@@ -60,6 +65,105 @@ export async function loadConfigSource(input: {
   const located = await locateConfig(repoPath);
   if (!located) return { error: `${NO_CONFIG_FOUND} in ${repoPath}.` };
   return { config: located.config, path: located.relPath };
+}
+
+// Mode-aware input helpers. Stdio tools take a local `repoPath`; service-mode
+// tools take an allowlisted `repo` (+ `ref`) that is fetched into a throwaway
+// clone, and their schemas are strict so a stdio-only input is rejected rather
+// than silently ignored.
+
+export type RepoInput = { repoPath?: string; repo?: string; ref?: string };
+
+/** `z.object(shape)` in stdio; strict in service mode, so an input the service contract removed is rejected. Use it for nested objects too. */
+export function toolInput<S extends z.ZodRawShape>(mode: ServerMode, shape: S): z.ZodObject<S> {
+  return mode.kind === "service" ? (z.strictObject(shape) as unknown as z.ZodObject<S>) : z.object(shape);
+}
+
+type RepoFields = {
+  repoPath: z.ZodOptional<z.ZodString>;
+  repo: z.ZodOptional<z.ZodString>;
+  ref: z.ZodOptional<z.ZodString>;
+};
+
+/** The repository field(s): `repoPath` in stdio, `repo` + optional `ref` in service mode. Typed as all three optional; only the mode's keys exist at runtime. */
+export function repoFields(mode: ServerMode, description: string, opts: { optional?: boolean } = {}): RepoFields {
+  const maybe = (s: z.ZodString) => (opts.optional ? s.optional() : s);
+  const fields =
+    mode.kind === "stdio"
+      ? { repoPath: maybe(pathString(description)) }
+      : {
+          repo: maybe(repoString(description)),
+          ref: refString("Branch or tag to fetch. Default: the repository's default branch.").optional(),
+        };
+  return fields as unknown as RepoFields;
+}
+
+/** `shape` in stdio, `{}` at runtime in service mode. Every field passed here must be optional. */
+export function stdioOnly<S extends z.ZodRawShape>(mode: ServerMode, shape: S): S {
+  return mode.kind === "stdio" ? shape : ({} as S);
+}
+
+/** Every string in `value` (keys included, any depth) with `from` replaced by `to`. */
+function replaceDeep<T>(value: T, from: string, to: string): T {
+  if (typeof value === "string") return value.replaceAll(from, to) as T;
+  if (Array.isArray(value)) return value.map((v) => replaceDeep(v, from, to)) as T;
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k.replaceAll(from, to), replaceDeep(v, from, to)]),
+    ) as T;
+  }
+  return value;
+}
+
+/** Run `body` on the repository directory. `label` is what messages should call it: `repoPath` in stdio, the `repo` name in service mode. */
+export async function withRepo(
+  mode: ServerMode,
+  input: RepoInput,
+  signal: AbortSignal | undefined,
+  body: (dir: string, label: string) => Promise<CallToolResult>,
+): Promise<CallToolResult> {
+  if (mode.kind === "stdio") {
+    const { repoPath } = input;
+    // ponytail: "undefined" is relative, so an absent repoPath gets the same message with `(got: undefined)`.
+    const repoError = await assertRepoDir(repoPath ?? "undefined");
+    if (repoError) return errorResult(repoError);
+    return body(repoPath!, repoPath!);
+  }
+  const repo = input.repo ?? "";
+  const fetched = await fetchRepo(mode.service, { repo, ref: input.ref }, { signal });
+  if (!fetched.ok) return errorResult(fetched.error);
+  try {
+    // The clone path is server-internal: every result string names the repo instead.
+    return replaceDeep(await body(fetched.dir, repo), fetched.dir, repo);
+  } finally {
+    await fetched.remove();
+  }
+}
+
+/** `configContent`, or the config located in the repository. `src.dir` is set when a repository was used. */
+export async function withConfigSource(
+  mode: ServerMode,
+  input: RepoInput & { configContent?: Record<string, unknown> },
+  signal: AbortSignal | undefined,
+  body: (src: ConfigSource & { dir?: string; label?: string }) => Promise<CallToolResult>,
+): Promise<CallToolResult> {
+  if (mode.kind === "stdio") {
+    const src = await loadConfigSource(input);
+    if ("error" in src) return errorResult(src.error);
+    const { repoPath } = input;
+    return body(repoPath === undefined ? src : { ...src, dir: repoPath, label: repoPath });
+  }
+  const { repo, configContent } = input;
+  if (repo !== undefined && configContent !== undefined) {
+    return errorResult("Pass either repo or configContent, not both.");
+  }
+  if (configContent !== undefined) return body({ config: configContent });
+  if (repo === undefined) return errorResult("Provide either repo or configContent.");
+  return withRepo(mode, input, signal, async (dir, label) => {
+    const located = await locateConfig(dir);
+    if (!located) return errorResult(`${NO_CONFIG_FOUND} in ${label}.`);
+    return body({ config: located.config, path: located.relPath, dir, label });
+  });
 }
 
 /**
