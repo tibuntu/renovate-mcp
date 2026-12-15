@@ -29,7 +29,9 @@ import { locateConfig } from "../lib/configLocations.js";
 import {
   assertRepoDir,
   NETWORK_READ_ONLY_ANNOTATIONS,
-  pathRelabeler,
+  boundaryRelabeler,
+  serverPathMap,
+  tmpSpellings,
   repoFields,
   stdioOnly,
   toolInput,
@@ -607,13 +609,23 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
 
       // Renovate runs in the copy, so its output names the copy: show the
       // caller's repoPath instead, everywhere, and scrub secrets on top.
-      // Service mode also hides the server-side report and host-rules files;
-      // withRepo then turns the clone dir into the repo name.
+      // Service mode also hides every other server path: the temp files, the
+      // Renovate binary, cache/base dir, $HOME and tmpdir. The clone dir and
+      // its parent are kept as they are so withRepo can turn them into the
+      // repo name. Rebuilt per call: hostRulesConfigPath is set later.
+      const hide = (text: string): string =>
+        boundaryRelabeler([
+          ...[repoPath, path.dirname(repoPath)].flatMap((p) => tmpSpellings(p).map((s): [string, string] => [s, p])),
+          ...[reportPath, hostRulesConfigPath ?? ""].flatMap(tmpSpellings).map((s): [string, string] => [s, "<temp file>"]),
+          ...(tool.prefixArgs.length
+            ? ([[tool.cmd, "node"], [tool.prefixArgs[0]!, "renovate"]] as Array<[string, string]>)
+            : ([[tool.cmd, "renovate"]] as Array<[string, string]>)
+          ).filter(([p]) => path.isAbsolute(p)),
+          ...serverPathMap(),
+        ])(text);
       const unCopy = (text: string): string => {
         const out = copy ? text.split(copy.dir).join(repoPath) : text;
-        if (!service) return out;
-        const files = pathRelabeler([reportPath, ...(hostRulesConfigPath ? [hostRulesConfigPath] : [])], "<temp file>");
-        return files(out);
+        return service ? hide(out) : out;
       };
       const clean = (text: string): string => scrub(unCopy(text));
 
@@ -780,7 +792,7 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
           // Every string is scrubbed, so the inline report, reportErrors and a
           // saved reportOutputPath never carry a token Renovate echoed.
           report = JSON.parse(copy ? raw.split(inJson(copy.dir)).join(inJson(repoPath)) : raw, (_key, value: unknown) =>
-            typeof value === "string" ? scrub(value) : value,
+            typeof value === "string" ? scrub(service ? hide(value) : value) : value,
           );
         } catch {
           // no report produced (e.g., renovate errored before writing)
