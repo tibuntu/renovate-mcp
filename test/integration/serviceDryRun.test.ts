@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
-import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { existsSync, realpathSync } from "node:fs";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { makeFakeGit, startService, type ServiceSession } from "../helpers/serviceSession.js";
@@ -27,6 +27,11 @@ if (sleepMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, sl
 const report = args.find((a) => a.startsWith("--report-path=")).slice("--report-path=".length);
 if (existsSync("FAIL")) {
   process.stderr.write("cwd " + process.cwd() + " report " + report + " config " + process.env.RENOVATE_CONFIG_FILE + "\\n");
+  const os = process.getBuiltinModule("node:os");
+  const fs = process.getBuiltinModule("node:fs");
+  process.stderr.write("cache " + process.env.RENOVATE_CACHE_DIR + "/repository/x.json home " + os.homedir() + "/.npmrc\\n");
+  process.stderr.write("tmp " + os.tmpdir() + "/renovate real " + fs.realpathSync(os.tmpdir()) + "/x bin " + process.argv[1] + "\\n");
+  process.stderr.write("template /tmpl/foo kept\\n");
   process.exit(1);
 }
 writeFileSync(report, JSON.stringify({ repositories: { local: { cwd: process.cwd(), packageFiles: {} } } }));
@@ -35,6 +40,7 @@ writeFileSync(report, JSON.stringify({ repositories: { local: { cwd: process.cwd
 let root: string;
 let argvDump: string;
 let baseEnv: NodeJS.ProcessEnv;
+const CACHE_DIR = "/opt/it-renovate-cache";
 
 async function service(env: NodeJS.ProcessEnv = {}) {
   const s = await startService({ ...baseEnv, ...env });
@@ -67,6 +73,7 @@ beforeAll(async () => {
     FAKE_RENOVATE_ARGV_DUMP: argvDump,
     GITHUB_TOKEN: "ghp_it",
     RENOVATE_TOKEN: "rt_it",
+    RENOVATE_CACHE_DIR: CACHE_DIR,
   };
 });
 
@@ -106,7 +113,14 @@ describe("service dry_run", () => {
     expect(r.isError).toBe(true);
     const summary = JSON.parse(text(r));
     expect(summary.logTail).toContain("cwd acme/fail");
-    expect(JSON.stringify(r)).not.toMatch(LEAK);
+    expect(summary.logTail).toContain("cache <renovate-cache>/repository/x.json home <home>/.npmrc");
+    expect(summary.logTail).toContain("tmp <tmp>/renovate real <tmp>/x bin renovate");
+    expect(summary.logTail).toContain("template /tmpl/foo kept");
+    const all = JSON.stringify(r);
+    expect(all).not.toMatch(LEAK);
+    for (const p of [CACHE_DIR, homedir(), tmpdir(), realpathSync(tmpdir()), baseEnv.RENOVATE_BIN!]) {
+      expect(all).not.toContain(p);
+    }
   });
 
   const sampleValue: Record<string, unknown> = {
@@ -168,6 +182,26 @@ describe("service dry_run concurrency", () => {
       expect(text(second)).toBe("Service is busy: 1 dry runs are already in flight. Retry shortly.");
       expect((await first).isError).toBeFalsy();
       expect((await svc.call("dry_run", { repo: "acme/app" })).isError).toBeFalsy();
+    } finally {
+      await svc.s.close();
+    }
+  });
+});
+
+describe("service dry_run spawn error", () => {
+  it("names no binary path when RENOVATE_BIN vanished after startup", async () => {
+    const bin = path.join(root, "vanishing-renovate.mjs");
+    await copyFile(baseEnv.RENOVATE_BIN!, bin);
+    await chmod(bin, 0o755);
+    const svc = await service({ RENOVATE_BIN: bin });
+    try {
+      await rm(bin);
+      const r = await svc.call("dry_run", { repo: "acme/app" });
+      expect(r.isError).toBe(true);
+      expect(text(r)).toContain("Failed to run `renovate`: spawn renovate ENOENT");
+      expect(text(r)).toContain("set RENOVATE_BIN to a working binary");
+      expect(JSON.stringify(r)).not.toContain(bin);
+      expect(JSON.stringify(r)).not.toMatch(LEAK);
     } finally {
       await svc.s.close();
     }

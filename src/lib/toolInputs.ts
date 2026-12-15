@@ -1,5 +1,5 @@
-import { promises as fs } from "node:fs";
-import { tmpdir } from "node:os";
+import { promises as fs, realpathSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import JSON5 from "json5";
 import { z } from "zod";
@@ -131,6 +131,52 @@ function cloneRelabeler(dir: string, repo: string): (s: string) => string {
 export function pathRelabeler(paths: string[], label: string): (s: string) => string {
   const spellings = [...new Set(paths)].sort((a, b) => b.length - a.length);
   return (s) => spellings.reduce((acc, from) => acc.replaceAll(from, label), s);
+}
+
+/** `p`, plus its spelling under the other form of `tmpdir()` (resolved vs as given) when it lies under it. */
+export function tmpSpellings(p: string): string[] {
+  const given = tmpdir();
+  const real = realpathOrSelf(given);
+  for (const [from, to] of [[given, real], [real, given]] as const) {
+    if (p.startsWith(from + path.sep)) return [p, to + p.slice(from.length)];
+  }
+  return [p];
+}
+
+function realpathOrSelf(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+/**
+ * One pass over `map`, longest `from` first, so a replaced span is never
+ * matched again. A `from` only matches where no path-name character follows
+ * (`/tmp` never touches `/tmpl`); one-character entries such as `/` are dropped.
+ */
+export function boundaryRelabeler(map: Array<[from: string, to: string]>): (s: string) => string {
+  const lookup = new Map(map.filter(([from]) => from.length > 1));
+  if (lookup.size === 0) return (s) => s;
+  const alternatives = [...lookup.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`(?:${alternatives.join("|")})(?![\\w.-])`, "g");
+  return (s) => s.replace(re, (m) => lookup.get(m)!);
+}
+
+/** Server directories service-mode output must not name, both spellings each: Renovate's cache/base dir, `$HOME`, `tmpdir()`. */
+export function serverPathMap(env: NodeJS.ProcessEnv = process.env): Array<[string, string]> {
+  const entries: Array<[string | undefined, string]> = [
+    [env.RENOVATE_CACHE_DIR, "<renovate-cache>"],
+    [env.RENOVATE_BASE_DIR, "<renovate-base>"],
+    [homedir(), "<home>"],
+    [tmpdir(), "<tmp>"],
+  ];
+  return entries.flatMap(([p, label]): Array<[string, string]> =>
+    p && path.isAbsolute(p) ? [[p, label], [realpathOrSelf(p), label]] : [],
+  );
 }
 
 /** Run `body` on the repository directory. `label` is what messages should call it: `repoPath` in stdio, the `repo` name in service mode. */

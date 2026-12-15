@@ -6,6 +6,8 @@ import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import {
   assertRepoDir,
+  boundaryRelabeler,
+  serverPathMap,
   checkConfigFileInput,
   hostTokensError,
   loadConfigFile,
@@ -376,5 +378,25 @@ describe("mode-aware helpers", () => {
     await writeFile(path.join(repo, "renovate.json"), "{}");
     const res = await withConfigSource(STDIO_MODE, { repoPath: repo }, undefined, async (src) => ok(JSON.stringify(src)));
     expect(JSON.parse(text(res))).toEqual({ config: {}, path: "renovate.json", dir: repo, label: repo });
+  });
+});
+
+describe("boundaryRelabeler / serverPathMap", () => {
+  it("replaces whole path prefixes, longest first, in one pass, and leaves /tmpl alone", () => {
+    const relabel = boundaryRelabeler([
+      ["/tmp", "<tmp>"],
+      ["/tmp/clone/repo", "/tmp/clone/repo"],
+      ["/", "<root>"],
+      ["/usr/bin/renovate", "renovate"],
+    ]);
+    expect(relabel("/tmp/x /tmp /tmpl/y /tmp/clone/repo/a /usr/bin/renovate ENOENT")).toBe(
+      "<tmp>/x <tmp> /tmpl/y /tmp/clone/repo/a renovate ENOENT",
+    );
+  });
+  it("maps the cache and base dirs, $HOME and tmpdir", () => {
+    const map = new Map(serverPathMap({ RENOVATE_CACHE_DIR: "/opt/c", RENOVATE_BASE_DIR: "rel" }));
+    expect(map.get("/opt/c")).toBe("<renovate-cache>");
+    expect(map.has("rel")).toBe(false);
+    expect(map.get(tmpdir())).toBe("<tmp>");
   });
 });
