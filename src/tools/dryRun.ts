@@ -3,7 +3,7 @@ import path from "node:path";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { CallToolResult, McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import {
   run,
@@ -26,7 +26,16 @@ import {
 import { copyRepo, removeRepoCopy, writeFlattenedConfig } from "../lib/repoCopy.js";
 import { validateEndpoint } from "../lib/endpointValidator.js";
 import { locateConfig } from "../lib/configLocations.js";
-import { assertRepoDir, NETWORK_READ_ONLY_ANNOTATIONS } from "../lib/toolInputs.js";
+import {
+  assertRepoDir,
+  NETWORK_READ_ONLY_ANNOTATIONS,
+  pathRelabeler,
+  repoFields,
+  stdioOnly,
+  toolInput,
+  withRepo,
+} from "../lib/toolInputs.js";
+import { errorResult } from "../lib/toolResults.js";
 import { detectLookupProblems } from "../lib/lookupProblems.js";
 import {
   collectSecrets,
@@ -157,32 +166,36 @@ function countUpdates(report: unknown): number {
   return collectReportUpgrades(report).length;
 }
 
+const STDIO_DESCRIPTION =
+  "Run Renovate in dry-run mode to preview what it would do: no PRs opened, no git pushes. Returns the structured JSON report plus a top-level `ok` boolean, false when the CLI failed or the report records a validation or error-level problem, even with exit code 0.\n\nRuns `--platform=local` against `repoPath` by default (effective platform: `platform` input, else `RENOVATE_PLATFORM`, else `local`; `platformSource` says which of the three applied). `local>` presets are flattened first with Renovate's own resolver in a temporary copy of the tracked files; pass `presetPlatform` when the route cannot be derived from the origin remote. Pass `configContent` to run a draft config without writing it (local runs only). Pass `platform`, `endpoint` and `repository` to run against a remote GitHub or GitLab repository; `baseBranches` applies only there.\n\nLarge reports exceed most clients' response cap. Pass `reportOutputPath` to write the report to a file and get `{ reportPath, repoCount, updateCount }` back, which `dry_run_diff` accepts as `{ reportPath }`.\n\nTokens are host-scoped and read from the MCP server's env; an inline `token` or `hostRules` credential works but lands in the transcript and adds a warning. Registry credentials must be set on the MCP server process, not your shell. When a lookup cannot authenticate, Renovate often reports 0 updates without an error; detected auth failures are listed under `problems`. Full reference: docs/tools.md#dry_run.";
+
+const SERVICE_DESCRIPTION =
+  "Run Renovate in dry-run mode to preview what it would do: no PRs opened, no git pushes. Returns the structured JSON report inline plus a top-level `ok` boolean, false when the CLI failed or the report records a validation or error-level problem, even with exit code 0.\n\nAlways runs `--platform=local` on a fresh copy of `repo` (an `owner/repo` on this service's allowlist, fetched at `ref` or its default branch). `local>` presets are flattened first with Renovate's own resolver. Pass `configContent` to run a draft config without writing it; to try a config that lives on a branch, pass that branch as `ref`.\n\nTokens and routing are set on the server and never taken from a call. Large reports may exceed the client's response cap. The service runs a limited number of dry runs at once and refuses a call over the limit with `Service is busy`; retry shortly. When a lookup cannot authenticate, Renovate often reports 0 updates without an error; detected auth failures are listed under `problems`. Full reference: docs/tools.md#dry_run.";
+
 export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE): void {
-  server.registerTool(
-    "dry_run",
-    {
-      title: "Dry-run Renovate",
-      annotations: NETWORK_READ_ONLY_ANNOTATIONS,
-      description:
-        "Run Renovate in dry-run mode to preview what it would do: no PRs opened, no git pushes. Returns the structured JSON report plus a top-level `ok` boolean, false when the CLI failed or the report records a validation or error-level problem, even with exit code 0.\n\nRuns `--platform=local` against `repoPath` by default (effective platform: `platform` input, else `RENOVATE_PLATFORM`, else `local`; `platformSource` says which of the three applied). `local>` presets are flattened first with Renovate's own resolver in a temporary copy of the tracked files; pass `presetPlatform` when the route cannot be derived from the origin remote. Pass `configContent` to run a draft config without writing it (local runs only). Pass `platform`, `endpoint` and `repository` to run against a remote GitHub or GitLab repository; `baseBranches` applies only there.\n\nLarge reports exceed most clients' response cap. Pass `reportOutputPath` to write the report to a file and get `{ reportPath, repoCount, updateCount }` back, which `dry_run_diff` accepts as `{ reportPath }`.\n\nTokens are host-scoped and read from the MCP server's env; an inline `token` or `hostRules` credential works but lands in the transcript and adds a warning. Registry credentials must be set on the MCP server process, not your shell. When a lookup cannot authenticate, Renovate often reports 0 updates without an error; detected auth failures are listed under `problems`. Full reference: docs/tools.md#dry_run.",
-      inputSchema: z.object({
-        repoPath: pathString(
-          "Absolute path to the repository root. Required for the default `platform=local` mode. When `platform` is overridden (e.g. `gitlab` / `github`), Renovate runs against the remote `repository` instead — `repoPath` is still used as the child's working directory but its manifest files are ignored.",
-        ),
-        dryRunMode: z
-          .enum(["extract", "lookup", "full"])
-          .default("full")
-          .describe(
-            "extract = detect manifests only; lookup = resolve latest versions; full = full simulation including branches/PRs (default)",
-          ),
-        logLevel: z.enum(["info", "debug"]).default("info"),
-        timeoutMs: z
-          .number()
-          .int()
-          .positive()
-          .max(15 * 60_000)
-          .default(5 * 60_000)
-          .describe("Max wait time in ms (default 5 minutes, capped at 15)"),
+  const service = mode.kind === "service";
+  const inputSchema = toolInput(mode, {
+    ...repoFields(
+      mode,
+      service
+        ? "Repository (`owner/repo`) to dry-run. It is fetched into a throwaway copy; Renovate runs there with `--platform=local`."
+        : "Absolute path to the repository root. Required for the default `platform=local` mode. When `platform` is overridden (e.g. `gitlab` / `github`), Renovate runs against the remote `repository` instead — `repoPath` is still used as the child's working directory but its manifest files are ignored.",
+    ),
+    dryRunMode: z
+      .enum(["extract", "lookup", "full"])
+      .default("full")
+      .describe(
+        "extract = detect manifests only; lookup = resolve latest versions; full = full simulation including branches/PRs (default)",
+      ),
+    logLevel: z.enum(["info", "debug"]).default("info"),
+    timeoutMs: z
+      .number()
+      .int()
+      .positive()
+      .max(15 * 60_000)
+      .default(5 * 60_000)
+      .describe("Max wait time in ms (default 5 minutes, capped at 15)"),
+    ...stdioOnly(mode, {
         platform: z
           .enum(DRY_RUN_PLATFORMS)
           .optional()
@@ -224,18 +237,25 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
           .describe(
             "Local runs only: the platform the config's local presets (`local>owner/repo`, or an unprefixed `owner/repo`) live on. Under `platform=local` Renovate cannot resolve them, so dry_run resolves them first with Renovate's own preset resolver, writes the result into a temporary copy of the repository and runs Renovate there. When unset, it is derived from the origin remote (github.com, gitlab.com, gitea.com, codeberg.org, code.forgejo.org, or the flavour of a self-hosted host, which then needs `endpoint` or `RENOVATE_ENDPOINT`; a host whose flavour the name does not show is taken as `RENOVATE_PLATFORM` when `RENOVATE_ENDPOINT` is on it). Passing it also flattens a config whose local presets only appear inside other presets. `bitbucket` is refused: Renovate reads Bitbucket local presets through its platform client. Like `platform` in `resolve_config` it routes the presets but never moves an env token to their host.",
           ),
-        configContent: configRecord(
-          "Local runs only: a draft Renovate config to run instead of the repo's own, without writing it. dry_run copies the repository into a temporary directory (the same copy and caps as local-preset flattening), writes the draft there over the config file Renovate would read (a new `renovate.json` when there is none; under `package.json#renovate` the other keys are kept), runs Renovate in the copy and removes it; `repoPath` is never written. Local presets in the draft are flattened as usual. Validation is Renovate's own: config errors surface in `reportErrors`. Refused with `platform: github` / `gitlab`, whose runs read the config from the platform. The result's `configSource` says which config ran (`input` or `repo`).",
-        ).optional(),
+    }),
+    configContent: configRecord(
+      service
+        ? "A draft Renovate config to run instead of the repo's own, without writing it. It is written into the temporary copy over the config file Renovate would read (a new `renovate.json` when there is none; under `package.json#renovate` the other keys are kept). Local presets in the draft are flattened as usual. Validation is Renovate's own: config errors surface in `reportErrors`. The result's `configSource` says which config ran (`input` or `repo`)."
+        : "Local runs only: a draft Renovate config to run instead of the repo's own, without writing it. dry_run copies the repository into a temporary directory (the same copy and caps as local-preset flattening), writes the draft there over the config file Renovate would read (a new `renovate.json` when there is none; under `package.json#renovate` the other keys are kept), runs Renovate in the copy and removes it; `repoPath` is never written. Local presets in the draft are flattened as usual. Validation is Renovate's own: config errors surface in `reportErrors`. Refused with `platform: github` / `gitlab`, whose runs read the config from the platform. The result's `configSource` says which config ran (`input` or `repo`).",
+    ).optional(),
+    ...stdioOnly(mode, {
         readConfigFromBaseBranch: z
           .boolean()
           .optional()
           .describe(
             "Only meaningful together with `baseBranches`. When true (default), Renovate reads its config (renovate.json/.jsonc/.json5, …) FROM each base branch — `useBaseBranchConfig=merge` — so a config edit that only exists on that branch is actually evaluated. Set false to scan the base branches' manifests while still using the default branch's config.",
           ),
-      }),
-    },
-    async (
+    }),
+  });
+  type Input = z.output<typeof inputSchema>;
+
+  // ponytail: the run body keeps its stdio shape; service mode hands it the clone as `repoPath`.
+  const runDryRun = async (
       {
         repoPath,
         dryRunMode,
@@ -251,9 +271,9 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
         readConfigFromBaseBranch,
         presetPlatform,
         configContent,
-      },
-      ctx,
-    ) => {
+      }: Input & { repoPath: string },
+      ctx: ServerContext | undefined,
+    ): Promise<CallToolResult> => {
       if (endpoint !== undefined) {
         const blocked = validateEndpoint(endpoint);
         if (blocked) return { isError: true, content: [{ type: "text", text: blocked }] };
@@ -326,12 +346,15 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
       // from env; anything else (e.g. `bitbucket`) must be passed explicitly.
       const envPlatform = process.env.RENOVATE_PLATFORM;
       const envPlatformAllowed: DryRunPlatform | undefined = DRY_RUN_PLATFORMS.find((p) => p === envPlatform);
-      const platformSource: "input" | "env" | "default" = platform
-        ? "input"
-        : envPlatformAllowed
-          ? "env"
-          : "default";
-      const effectivePlatform = platform ?? envPlatformAllowed ?? "local";
+      // Service mode is local-only, whatever RENOVATE_PLATFORM says.
+      const platformSource: "input" | "env" | "default" | "service" = service
+        ? "service"
+        : platform
+          ? "input"
+          : envPlatformAllowed
+            ? "env"
+            : "default";
+      const effectivePlatform: DryRunPlatform = service ? "local" : (platform ?? envPlatformAllowed ?? "local");
       const isRemotePlatform = effectivePlatform !== "local";
       const platformOriginTag = `(platform resolved from ${
         platformSource === "input"
@@ -584,7 +607,14 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
 
       // Renovate runs in the copy, so its output names the copy: show the
       // caller's repoPath instead, everywhere, and scrub secrets on top.
-      const unCopy = (text: string): string => (copy ? text.split(copy.dir).join(repoPath) : text);
+      // Service mode also hides the server-side report and host-rules files;
+      // withRepo then turns the clone dir into the repo name.
+      const unCopy = (text: string): string => {
+        const out = copy ? text.split(copy.dir).join(repoPath) : text;
+        if (!service) return out;
+        const files = pathRelabeler([reportPath, ...(hostRulesConfigPath ? [hostRulesConfigPath] : [])], "<temp file>");
+        return files(out);
+      };
       const clean = (text: string): string => scrub(unCopy(text));
 
       const emit = (message: string): void => {
@@ -916,6 +946,28 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
         untrackTemp(reportPath);
         if (hostRulesConfigPath) await removeHostRulesConfig(hostRulesConfigPath);
         if (copy) await removeRepoCopy(copy.dir);
+      }
+    };
+
+  server.registerTool(
+    "dry_run",
+    {
+      title: "Dry-run Renovate",
+      annotations: NETWORK_READ_ONLY_ANNOTATIONS,
+      description: service ? SERVICE_DESCRIPTION : STDIO_DESCRIPTION,
+      inputSchema,
+    },
+    async (input, ctx) => {
+      if (mode.kind === "stdio") return runDryRun(input as Input & { repoPath: string }, ctx);
+      // The slot is taken before the fetch and held until the clone is gone.
+      const release = mode.service.runs.tryAcquire();
+      if (!release) {
+        return errorResult(`Service is busy: ${mode.service.runs.max} dry runs are already in flight. Retry shortly.`);
+      }
+      try {
+        return await withRepo(mode, input, ctx?.mcpReq.signal, (dir) => runDryRun({ ...input, repoPath: dir }, ctx));
+      } finally {
+        release();
       }
     },
   );
