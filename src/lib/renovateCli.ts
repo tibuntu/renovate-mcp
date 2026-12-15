@@ -126,7 +126,7 @@ function sweepTemps(): void {
   liveTemps.clear();
 }
 
-function installExitHooks(): void {
+export function installExitHooks(): void {
   if (exitHooksInstalled) return;
   exitHooksInstalled = true;
   process.once("exit", () => {

@@ -67,7 +67,7 @@ export interface McpSession {
 }
 
 /** Env vars that select or carry credentials; never inherited from the developer's shell. */
-const ISOLATED_ENV = [
+export const ISOLATED_ENV = [
   "RENOVATE_TOKEN",
   "GITHUB_TOKEN",
   "GITLAB_TOKEN",

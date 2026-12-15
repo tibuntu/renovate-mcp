@@ -54,11 +54,33 @@ Gitea / Forgejo tokens go out as `Authorization: Bearer …`; Bitbucket tokens a
 - `RENOVATE_CONFIG_FILE` / `RENOVATE_ADDITIONAL_CONFIG_FILE` — when the operator sets them, `dry_run` passes them through untouched and puts its host-rules file in whichever is free; with both set it skips the env-token rules (warning) and refuses per-call `hostRules`.
 - `RENOVATE_BASE_BRANCH_PATTERNS` — set (JSON-encoded) on the Renovate child spawned by `dry_run` when `baseBranches` is passed, since `baseBranchPatterns` is `cli:false` in Renovate and has no CLI flag.
 
+### Service mode
+
+`renovate-mcp serve` runs the server over HTTP instead of stdio: `POST /mcp` serves MCP statelessly (no session id), `GET /healthz` and `GET /readyz` answer `200 ok` without a token and reveal no configuration. On `/mcp` the checks run in this order: `Host` (403), `Origin` (403), bearer token (401, `WWW-Authenticate: Bearer`); a refused request never reaches the MCP handler. A body over twice the inline-report cap plus 1 MiB gets 413. `SIGTERM` kills running children, sweeps the temp directories and exits.
+
+The service refuses to start (exit 1, one line on stderr, never listens) when `RENOVATE_PLATFORM` is not a hosted platform, when neither `RENOVATE_MCP_AUTH_TOKEN` nor `RENOVATE_MCP_ALLOW_UNAUTHENTICATED=true` is set, when `RENOVATE_MCP_ALLOWED_REPOS` or `RENOVATE_MCP_HOST_TOKENS` is malformed, or when `git` or the Renovate binaries cannot be run.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RENOVATE_MCP_PORT` | `8080` | Listen port. Binds all interfaces. |
+| `RENOVATE_MCP_AUTH_TOKEN` | unset | When set, every MCP request needs `Authorization: Bearer <value>`. Compared in constant time. |
+| `RENOVATE_MCP_ALLOW_UNAUTHENTICATED` | unset | `true` starts the service without a bearer token, for deployments behind an authenticating proxy. |
+| `RENOVATE_MCP_ALLOWED_REPOS` | unset | JSON array of glob patterns matched against the `repo` input (`["acme/*", "platform/**"]`). Unset or `[]` means **no** repository may be fetched; `["**"]` allows all. |
+| `RENOVATE_MCP_ALLOWED_HOSTS` | unset | JSON array of accepted `Host` header names. Enforced when set. |
+| `RENOVATE_MCP_ALLOWED_ORIGINS` | unset | JSON array of accepted `Origin` values. When set, a request carrying another `Origin` is refused. |
+| `RENOVATE_MCP_MAX_CONCURRENT_RUNS` | `2` | Dry runs in flight. One more is refused at once with a "busy, retry" `isError`, not queued. |
+| `RENOVATE_MCP_MAX_CONCURRENT_FETCHES` | `4` | Repository fetches in flight. Same refusal behaviour. |
+| `RENOVATE_PLATFORM` | required | The home platform. `repo` names a repository there. |
+| `RENOVATE_ENDPOINT` | platform's public API | Home API endpoint for a self-hosted platform. |
+| existing token variables | | Unchanged: `RENOVATE_TOKEN`, `<PLATFORM>_TOKEN`, `GITHUB_COM_TOKEN`, `RENOVATE_MCP_HOST_TOKENS`. |
+
 ### Test/debug hooks — never set these in production
 
 `RENOVATE_MCP_MIGRATION_WORKER_ENTRY`, `RENOVATE_MCP_MERGE_WORKER_ENTRY`, `RENOVATE_MCP_PACKAGE_RULES_WORKER_ENTRY`, `RENOVATE_MCP_SCHEDULE_WORKER_ENTRY`, and `RENOVATE_MCP_PRESET_FLATTEN_WORKER_ENTRY` redirect which compiled worker file `migrate_config`, `resolve_config`/`explain_config`, `test_package_rules`/`annotate_dry_run`/`explain_dependency`, `explain_schedule`, and `dry_run`'s local-preset flattening spawn, respectively. The flattening worker receives the env tokens as host rules, so redirecting it hands them to whatever file it names. The test suite points them at the compiled `dist/lib/*WorkerImpl.js` files so vitest's TS-source worker entry (which has no sibling `.js` until after a build) still resolves. Because they redirect which code actually executes, treat them like any other code-injection vector — never set them outside the test suite.
 
 `RENOVATE_MCP_VALIDATOR_TIMEOUT_MS` overrides the 30 s `renovate-config-validator` budget of `validate_config` / `write_config` (a positive integer; anything else is ignored). It is a test seam as well, not a tuning knob.
+
+`RENOVATE_MCP_GIT_BIN` replaces the `git` binary service mode runs for its startup check and for fetching repositories. The test suite points it at a fake `git`. Like the worker-entry hooks it chooses which code runs, and that code sees the clone credentials, so never set it outside the test suite.
 
 ### `GITHUB_COM_TOKEN` — a separate role
 
