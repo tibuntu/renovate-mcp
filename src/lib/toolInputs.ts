@@ -193,13 +193,13 @@ export async function withConfigSource(
  * given `configPath` is absolute, else the error text. Presence, not
  * truthiness: `configPath: ""` is a bad path, not a missing one.
  */
-export function checkConfigFileInput(input: {
-  configPath?: string;
-  configContent?: unknown;
-}): string | null {
+export function checkConfigFileInput(
+  input: { configPath?: string; configContent?: unknown },
+  mode?: ServerMode,
+): string | null {
   const { configPath, configContent } = input;
   if ((configPath === undefined) === (configContent === undefined)) {
-    return "Pass exactly one of `configPath` or `configContent`.";
+    return mode?.kind === "service" ? "Pass `configContent`." : "Pass exactly one of `configPath` or `configContent`.";
   }
   if (configPath !== undefined && !path.isAbsolute(configPath)) {
     return "`configPath` must be an absolute path.";
@@ -208,13 +208,13 @@ export function checkConfigFileInput(input: {
 }
 
 /** A `configPath` file (JSON, JSONC or JSON5) or inline `configContent`, as a config object. */
-export async function loadConfigFile(input: {
-  configPath?: string;
-  configContent?: unknown;
-}): Promise<
+export async function loadConfigFile(
+  input: { configPath?: string; configContent?: unknown },
+  mode?: ServerMode,
+): Promise<
   { ok: true; config: Record<string, unknown>; path?: string } | { ok: false; error: string }
 > {
-  const inputError = checkConfigFileInput(input);
+  const inputError = checkConfigFileInput(input, mode);
   if (inputError) return { ok: false, error: inputError };
   const { configPath, configContent } = input;
   if (configPath === undefined) {

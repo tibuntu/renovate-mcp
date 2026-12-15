@@ -143,6 +143,9 @@ export async function resolveReportInput(
   options: { followPointers?: boolean } = {},
 ): Promise<{ ok: true; value: unknown; source: ReportSource } | { ok: false; error: string }> {
   const given = (["report", "reportPath", "logPath"] as const).filter((k) => input[k] !== undefined && input[k] !== "");
+  if (given.length === 0 && options.followPointers === false) {
+    return { ok: false, error: "Provide `report` (run dry_run first)." };
+  }
   if (given.length === 0) {
     return {
       ok: false,

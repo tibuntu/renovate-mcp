@@ -65,7 +65,8 @@ Rules every tool applies the same way (implemented once in `src/lib/toolInputs.t
 |---|---|
 | `repoPath` | replaced by `repo` (`owner/repo`, nested groups allowed) and optional `ref` (branch or tag; default branch otherwise) |
 | `configPath`, `reportPath`, `logPath`, `reportOutputPath` | removed. Configs come as `configContent`, reports as inline `report` |
-| `suggest_presets`' `presetsPath` | removed. Service mode suggests from the built-in catalogue only, so the tool stays offline and in-process |
+| `annotate_dry_run`, `explain_dependency`, `dry_run_diff` | reports are inline only. A report shaped like a pointer (`{ reportPath }`, or a summary whose `report` is one) is treated as report data and no file is read. `annotate_dry_run` and `explain_dependency` take the config from `configContent` or `repo` |
+| `suggest_presets`' `presetsPath`, `maxFilesIndexed`, `maxPresetsIndexed` | removed. Service mode suggests from the built-in catalogue only, so the tool stays offline and in-process |
 | `token`, `hostRules` | removed |
 | `platform`, `endpoint`, `presetPlatform` | removed. Routing comes from the server env only |
 | `dry_run`'s `repository`, `baseBranches`, `readConfigFromBaseBranch` | removed with remote runs. `ref` covers "try the config on a feature branch" |
