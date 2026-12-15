@@ -1,4 +1,5 @@
 import { promises as fs } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import JSON5 from "json5";
 import { z } from "zod";
@@ -103,16 +104,29 @@ export function stdioOnly<S extends z.ZodRawShape>(mode: ServerMode, shape: S): 
   return mode.kind === "stdio" ? shape : ({} as S);
 }
 
-/** Every string in `value` (keys included, any depth) with `from` replaced by `to`. */
-function replaceDeep<T>(value: T, from: string, to: string): T {
-  if (typeof value === "string") return value.replaceAll(from, to) as T;
-  if (Array.isArray(value)) return value.map((v) => replaceDeep(v, from, to)) as T;
+/** Every string in `value` (keys included, any depth) passed through `relabel`. */
+function replaceDeep<T>(value: T, relabel: (s: string) => string): T {
+  if (typeof value === "string") return relabel(value) as T;
+  if (Array.isArray(value)) return value.map((v) => replaceDeep(v, relabel)) as T;
   if (isRecord(value)) {
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k.replaceAll(from, to), replaceDeep(v, from, to)]),
+      Object.entries(value).map(([k, v]) => [relabel(k), replaceDeep(v, relabel)]),
     ) as T;
   }
   return value;
+}
+
+/**
+ * Replaces the clone `dir`, its parent temp directory, and both again as
+ * spelled under the unresolved `tmpdir()` (macOS `/var` vs `/private/var`, a
+ * symlinked `/tmp`) with `repo`. Longest first, so a prefix is never half-replaced.
+ */
+function cloneRelabeler(dir: string, repo: string): (s: string) => string {
+  const parent = path.dirname(dir);
+  const unresolvedParent = path.join(tmpdir(), path.basename(parent));
+  const spellings = [...new Set([dir, parent, path.join(unresolvedParent, path.basename(dir)), unresolvedParent])]
+    .sort((a, b) => b.length - a.length);
+  return (s) => spellings.reduce((acc, from) => acc.replaceAll(from, repo), s);
 }
 
 /** Run `body` on the repository directory. `label` is what messages should call it: `repoPath` in stdio, the `repo` name in service mode. */
@@ -132,9 +146,17 @@ export async function withRepo(
   const repo = input.repo ?? "";
   const fetched = await fetchRepo(mode.service, { repo, ref: input.ref }, { signal });
   if (!fetched.ok) return errorResult(fetched.error);
+  // The clone path is server-internal: every result string, and a thrown error, names the repo instead.
+  const relabel = cloneRelabeler(fetched.dir, repo);
   try {
-    // The clone path is server-internal: every result string names the repo instead.
-    return replaceDeep(await body(fetched.dir, repo), fetched.dir, repo);
+    return replaceDeep(await body(fetched.dir, repo), relabel);
+  } catch (err) {
+    if (err instanceof Error) {
+      err.message = relabel(err.message);
+      if (err.stack) err.stack = relabel(err.stack);
+      throw err;
+    }
+    throw typeof err === "string" ? relabel(err) : err;
   } finally {
     await fetched.remove();
   }

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
@@ -292,6 +292,44 @@ describe("mode-aware helpers", () => {
     expect(seen).not.toBe("");
     await expect(stat(seen)).rejects.toThrow();
     expect(await leftovers()).toEqual([]);
+  });
+
+  it("withRepo relabels a thrown error's message", async () => {
+    let seen = "";
+    const rejection = await withRepo(svc, { repo: "acme/app" }, undefined, async (dir) => {
+      seen = dir;
+      throw new Error(`boom in ${dir}/renovate.json`);
+    }).catch((e: Error) => e);
+    expect(rejection).toBeInstanceOf(Error);
+    expect((rejection as Error).message).toBe("boom in acme/app/renovate.json");
+    expect((rejection as Error).stack).not.toContain(testTmp);
+    await expect(stat(seen)).rejects.toThrow();
+  });
+
+  it("withRepo relabels the clone and its parent under a symlinked TMPDIR", async () => {
+    const realTmp = path.join(testTmp, "real");
+    const alias = path.join(testTmp, "alias");
+    await mkdir(realTmp);
+    await symlink(realTmp, alias);
+    process.env.TMPDIR = alias;
+    let seen = "";
+    const res = await withRepo(svc, { repo: "acme/app" }, undefined, async (dir) => {
+      seen = dir;
+      const parent = path.dirname(dir);
+      const unresolved = path.join(alias, path.relative(realTmp, dir));
+      return {
+        content: [{ type: "text", text: [dir, unresolved, parent, path.dirname(unresolved)].join("\n") }],
+        structuredContent: { [unresolved]: { flat: `${path.dirname(unresolved)}/flattened` } },
+      };
+    });
+    expect(seen.startsWith(`${realTmp}/`)).toBe(true);
+    const json = JSON.stringify(res);
+    expect(json).not.toContain(alias);
+    expect(json).not.toContain(realTmp);
+    expect(json).not.toContain("renovate-mcp-fetch-");
+    expect(text(res)).toBe(["acme/app", "acme/app", "acme/app", "acme/app"].join("\n"));
+    expect(res.structuredContent).toEqual({ "acme/app": { flat: "acme/app/flattened" } });
+    expect((await readdir(realTmp)).filter((n) => n.startsWith("renovate-mcp-fetch-"))).toEqual([]);
   });
 
   it("withRepo returns the fetch error as an isError result", async () => {
