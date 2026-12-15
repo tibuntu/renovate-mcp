@@ -72,11 +72,12 @@ Integration tests spawn the built `dist/index.js` as a real child process and sp
 
 ### Guard tests
 
-Three integration tests guard the tool surface rather than a tool's behaviour:
+Four integration tests guard the tool surface rather than a tool's behaviour. The description and budget guards run against both the stdio server and `renovate-mcp serve`:
 
 - `test/integration/docsSync.test.ts` fails when a registered tool has no row in the README tool table or no section in `docs/tools.md` (and the reverse), or when a `write_config` contract string is missing from `docs/tools.md`.
 - `test/integration/toolDescriptions.test.ts` fails when a tool or parameter description instructs the model ("call this first", "you must"). Such guidance belongs in the server instructions or in tool results.
 - `test/integration/toolListBudget.test.ts` fails when the `tools/list` payload exceeds 56,500 characters, and prints each tool's size. Every client that loads tool schemas up front pays for it on every request, so raise the ceiling only in the commit that needs it. Long behavioural detail belongs in `docs/tools.md`, not in a tool description.
+- `test/integration/serviceGuard.test.ts` guards the service-mode contract: no server path, no credential, no host choice. It fails when `write_config` is listed, when any service-mode input schema has a property with a forbidden name at any depth (`repoPath`, `configPath`, `reportPath`, `logPath`, `reportOutputPath`, `presetsPath`, `token`, `hostRules`, `platform`, `endpoint`, `presetPlatform`, `baseBranches`, `readConfigFromBaseBranch`, and `repository` on `dry_run`), when a tool input or an object with a `repo` field accepts unknown keys, or when a tool, field or prompt description names a removed input or `write_config` or calls `repo` a path. A new service-mode input must be justified against that rule, not added to an exception. It also checks the one-line-per-call stderr log (`tool=`, `repo=`, `ms=`, `outcome=`, no input content) and that closing the HTTP connection during `dry_run` kills the Renovate child and removes the fetched copy.
 
 ### Network stub
 

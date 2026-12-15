@@ -21,6 +21,8 @@ import { registerGetVersion } from "./tools/getVersion.js";
 import { registerPresetResources } from "./resources/presets.js";
 import { registerOptionResources } from "./resources/options.js";
 import { registerWorkflowPrompts } from "./prompts/workflows.js";
+import { logToolCall } from "./lib/log.js";
+import { repoNameError } from "./lib/repoFetch.js";
 import type { ServerMode } from "./lib/serverMode.js";
 import { startupBanner, type SetupStatus } from "./lib/setupCheck.js";
 import { SERVER_VERSION } from "./lib/version.js";
@@ -66,6 +68,32 @@ const SERVICE_INSTRUCTIONS = STDIO_LINES.flatMap((l) =>
   !l.includes("write_config") ? [l] : l.startsWith("Before the first") ? [SERVICE_NOTICE, "", SERVICE_CHECK_SETUP] : [],
 ).join("\n");
 
+type Handler = (...args: unknown[]) => unknown;
+
+/**
+ * Service mode: every tool handler registered from here on writes one stderr
+ * line after it settles. Only the tool name, a `repo` that passes
+ * `repoNameError`, the duration and the outcome are logged — never input content.
+ * Calls the SDK rejects before the handler (schema validation) are not logged.
+ */
+function logToolCalls(server: McpServer): void {
+  const register = server.registerTool.bind(server) as (name: string, config: unknown, handler: Handler) => unknown;
+  (server as { registerTool: unknown }).registerTool = (name: string, config: unknown, handler: Handler) =>
+    register(name, config, async (...args: unknown[]) => {
+      const start = performance.now();
+      const raw = (args[0] as { repo?: unknown } | undefined)?.repo;
+      const repo = typeof raw === "string" && repoNameError(raw) === null ? raw : undefined;
+      let outcome: "ok" | "error" | "threw" = "threw";
+      try {
+        const result = await handler(...args);
+        outcome = (result as { isError?: boolean } | undefined)?.isError ? "error" : "ok";
+        return result;
+      } finally {
+        logToolCall(name, repo, Math.round(performance.now() - start), outcome);
+      }
+    });
+}
+
 export function buildServer(mode: ServerMode, setup: SetupStatus): McpServer {
   // `RENOVATE_MCP_REQUIRE_CLI=false` is the opt-out for users who have
   // consciously chosen the offline subset and don't want the startup notice.
@@ -82,6 +110,7 @@ export function buildServer(mode: ServerMode, setup: SetupStatus): McpServer {
       : BASE_INSTRUCTIONS;
 
   const server = new McpServer({ name: "renovate-mcp", version: SERVER_VERSION }, { instructions });
+  if (service) logToolCalls(server);
 
   registerCheckSetup(server, mode);
   registerReadConfig(server, mode);

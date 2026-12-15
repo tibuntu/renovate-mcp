@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { startServer, type McpSession } from "../helpers/mcpSession.js";
+import { startService } from "../helpers/serviceSession.js";
 
 // Wording that tells the model how to behave instead of saying what the tool does.
 // That guidance belongs in the server instructions (src/index.ts) or in tool results.
@@ -24,7 +25,13 @@ function collectDescriptions(node: unknown, path: string, out: Map<string, strin
   }
 }
 
-let session: McpSession;
+type Session = Pick<McpSession, "close"> & { request<T>(method: string): Promise<{ result?: T }> };
+const MODES: Array<[string, () => Promise<Session>]> = [
+  ["stdio", () => startServer()],
+  ["service", () => startService()],
+];
+
+let session: Session;
 
 afterEach(async () => {
   if (session) await session.close();
@@ -45,8 +52,8 @@ describe("tool descriptions", () => {
     ]);
   });
 
-  it("describe the tool without instructing the model", async () => {
-    session = await startServer();
+  it.each(MODES)("describe the tool without instructing the model (%s)", async (_mode, start) => {
+    session = await start();
     const res = await session.request<{
       tools: Array<{ name: string; description?: string; inputSchema?: unknown }>;
     }>("tools/list");
