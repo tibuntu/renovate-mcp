@@ -112,6 +112,18 @@ async function expectGone(pid: number): Promise<void> {
   throw new Error(`pid ${pid} still alive after 2 s`);
 }
 
+describe("run() environment", () => {
+  it("never hands RENOVATE_MCP_AUTH_TOKEN to a child", async () => {
+    process.env.RENOVATE_MCP_AUTH_TOKEN = "s3cret";
+    process.env.RENOVATE_MCP_TEST_KEEP = "kept";
+    const res = await run(process.execPath, [
+      "-e",
+      "process.stdout.write(String(process.env.RENOVATE_MCP_AUTH_TOKEN) + ' ' + process.env.RENOVATE_MCP_TEST_KEEP)",
+    ]);
+    expect(res.stdout).toBe("undefined kept");
+  });
+});
+
 describe("run() streaming observers", () => {
   it("emits stdout lines split on newline (including chunks that split a line)", async () => {
     // Small sleeps force the runtime to deliver the stdout in two `data`

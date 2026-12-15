@@ -29,6 +29,7 @@ describe("serviceConfig", () => {
     [{ ...base, RENOVATE_PLATFORM: undefined }, "RENOVATE_PLATFORM"],
     [{ ...base, RENOVATE_PLATFORM: "local" }, "RENOVATE_PLATFORM"],
     [{ RENOVATE_PLATFORM: "github" }, "RENOVATE_MCP_AUTH_TOKEN"],
+    [{ RENOVATE_PLATFORM: "github", RENOVATE_MCP_AUTH_TOKEN: "  \n" }, "RENOVATE_MCP_AUTH_TOKEN"],
     [
       { RENOVATE_PLATFORM: "github", RENOVATE_MCP_AUTH_TOKEN: "" },
       "RENOVATE_MCP_ALLOW_UNAUTHENTICATED",
