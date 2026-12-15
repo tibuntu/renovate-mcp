@@ -1,9 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { describeVersion, getVersionInfo } from "../lib/version.js";
 import { OFFLINE_READ_ONLY_ANNOTATIONS } from "../lib/toolInputs.js";
 import { z } from "zod";
 
-export function registerGetVersion(server: McpServer): void {
+export function registerGetVersion(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "get_version",
     {

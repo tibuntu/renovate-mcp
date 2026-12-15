@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { FETCH_PLATFORMS, resolveConfig } from "../lib/presetResolver.js";
 import { configRecord, endpointString, pathString } from "../lib/inputLimits.js";
 import {
@@ -10,7 +11,7 @@ import {
   NETWORK_READ_ONLY_ANNOTATIONS,
 } from "../lib/toolInputs.js";
 
-export function registerResolveConfig(server: McpServer): void {
+export function registerResolveConfig(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "resolve_config",
     {

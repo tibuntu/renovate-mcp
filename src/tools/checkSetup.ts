@@ -1,10 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { checkSetup, describeSetup } from "../lib/setupCheck.js";
 import { pathString } from "../lib/inputLimits.js";
 import { NETWORK_READ_ONLY_ANNOTATIONS } from "../lib/toolInputs.js";
 import { z } from "zod";
 
-export function registerCheckSetup(server: McpServer): void {
+export function registerCheckSetup(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "check_setup",
     {

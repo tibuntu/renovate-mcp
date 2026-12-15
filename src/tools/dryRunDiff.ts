@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { diffDryRunReports } from "../lib/dryRunDiff.js";
 import { pathString, reportRecord } from "../lib/inputLimits.js";
 import { readLogPath, readReportPath, reportPointer } from "../lib/reportInput.js";
@@ -42,7 +43,7 @@ async function resolveReport(
   return res.ok ? res : { ok: false, error: `\`${side}\`: ${res.error}` };
 }
 
-export function registerDryRunDiff(server: McpServer): void {
+export function registerDryRunDiff(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "dry_run_diff",
     {

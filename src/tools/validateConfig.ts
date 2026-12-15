@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import {
   run,
   resolveRenovateTool,
@@ -15,7 +16,7 @@ import {
 import { configRecord, pathString } from "../lib/inputLimits.js";
 import { checkConfigFileInput, configPathFormatError, OFFLINE_READ_ONLY_ANNOTATIONS } from "../lib/toolInputs.js";
 
-export function registerValidateConfig(server: McpServer): void {
+export function registerValidateConfig(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "validate_config",
     {

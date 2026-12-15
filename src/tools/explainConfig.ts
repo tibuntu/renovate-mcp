@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { explainConfig } from "../lib/configExplainer.js";
 import { configRecord, endpointString, pathString } from "../lib/inputLimits.js";
 import { FETCH_PLATFORMS } from "../lib/presetResolver.js";
@@ -11,7 +12,7 @@ import {
   NETWORK_READ_ONLY_ANNOTATIONS,
 } from "../lib/toolInputs.js";
 
-export function registerExplainConfig(server: McpServer): void {
+export function registerExplainConfig(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "explain_config",
     {

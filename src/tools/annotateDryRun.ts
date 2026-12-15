@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { collectReportUpgrades, extractReport, identityKey } from "../lib/dryRunDiff.js";
 import { resolveReportInput } from "../lib/reportInput.js";
 import {
@@ -72,7 +73,7 @@ function collectUpdateEntries(report: unknown): UpdateEntry[] {
   return out;
 }
 
-export function registerAnnotateDryRun(server: McpServer): void {
+export function registerAnnotateDryRun(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "annotate_dry_run",
     {

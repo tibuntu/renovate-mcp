@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import {
   analyzePackageRules,
   resolvePackageRules,
@@ -27,7 +28,7 @@ function contextOf(hit: DependencyHit): Record<string, unknown> {
   return ctx;
 }
 
-export function registerExplainDependency(server: McpServer): void {
+export function registerExplainDependency(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "explain_dependency",
     {

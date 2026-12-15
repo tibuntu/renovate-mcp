@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import {
   analyzePackageRules,
   resolvePackageRules,
@@ -20,7 +21,7 @@ const optString = (description: string) => z.string().max(2048).optional().descr
 const optStringArray = (description: string) =>
   z.array(z.string().max(2048)).max(256).optional().describe(description);
 
-export function registerTestPackageRules(server: McpServer): void {
+export function registerTestPackageRules(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "test_package_rules",
     {

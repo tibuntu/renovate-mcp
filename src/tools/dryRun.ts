@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import {
   run,
   resolveRenovateTool,
@@ -156,7 +157,7 @@ function countUpdates(report: unknown): number {
   return collectReportUpgrades(report).length;
 }
 
-export function registerDryRun(server: McpServer): void {
+export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "dry_run",
     {
