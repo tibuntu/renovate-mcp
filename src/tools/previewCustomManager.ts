@@ -5,8 +5,7 @@ import {
   previewCustomManager,
   type CustomManager,
 } from "../lib/customManagerPreview.js";
-import { pathString } from "../lib/inputLimits.js";
-import { assertRepoDir, OFFLINE_READ_ONLY_ANNOTATIONS } from "../lib/toolInputs.js";
+import { OFFLINE_READ_ONLY_ANNOTATIONS, repoFields, toolInput, withRepo } from "../lib/toolInputs.js";
 
 const managerSchema = z
   .object({
@@ -49,9 +48,11 @@ export function registerPreviewCustomManager(server: McpServer, mode: ServerMode
         "  - `.gitignore` (and `.git/info/exclude`, plus nested `.gitignore`s) is honored like `git` does. `node_modules/` and `.git/` are always skipped as a safety net, even without a `.gitignore`.",
         "",
         "Run the `dry_run` tool afterwards for full-fidelity confirmation.",
-      ].join("\n"),
-      inputSchema: z.object({
-        repoPath: pathString("Absolute path to the repository root"),
+      ]
+        .join("\n")
+        .replace("against a local repo", mode.kind === "service" ? "against a repository" : "against a local repo"),
+      inputSchema: toolInput(mode, {
+        ...repoFields(mode, mode.kind === "service" ? "Repository (`owner/repo`) to scan" : "Absolute path to the repository root"),
         manager: managerSchema.describe(
           "A single Renovate customManagers entry. `managerFilePatterns` entries are matched against POSIX-style relative paths with Renovate's semantics: a glob (minimatch, dot + case-insensitive) or a `/regex/` (optionally `/regex/i`); `*` matches everything; entries are unioned like Renovate's extract phase, so a leading `!` adds the files the entry does NOT match rather than excluding them. The deprecated `fileMatch` (bare regex strings) is still accepted — each entry is converted to `/…/` and a warning is emitted.",
         ),
@@ -100,17 +101,9 @@ export function registerPreviewCustomManager(server: McpServer, mode: ServerMode
           ),
       }),
     },
-    async ({
-      repoPath,
-      manager,
-      maxFilesWalked,
-      maxFilesMatched,
-      maxHitsPerFile,
-      matchTimeoutMs,
-      maxFileBytes,
-    }) => {
-      const repoError = await assertRepoDir(repoPath);
-      if (repoError) return { isError: true, content: [{ type: "text", text: repoError }] };
+    async (input, ctx) =>
+      withRepo(mode, input, ctx?.mcpReq.signal, async (dir) => {
+      const { manager, maxFilesWalked, maxFilesMatched, maxHitsPerFile, matchTimeoutMs, maxFileBytes } = input;
       if (manager.customType !== "regex" && manager.customType !== "jsonata") {
         return {
           isError: true,
@@ -135,7 +128,7 @@ export function registerPreviewCustomManager(server: McpServer, mode: ServerMode
       }
 
       try {
-        const result = await previewCustomManager(repoPath, manager as CustomManager, {
+        const result = await previewCustomManager(dir, manager as CustomManager, {
           maxFilesWalked,
           maxFilesMatched,
           maxHitsPerFile,
@@ -155,6 +148,6 @@ export function registerPreviewCustomManager(server: McpServer, mode: ServerMode
           ],
         };
       }
-    },
+      }),
   );
 }

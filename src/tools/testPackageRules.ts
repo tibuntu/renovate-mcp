@@ -10,7 +10,10 @@ import { configRecord, endpointString, pathString } from "../lib/inputLimits.js"
 import { FETCH_PLATFORMS } from "../lib/presetResolver.js";
 import {
   hostTokensError,
-  loadConfigSource,
+  repoFields,
+  stdioOnly,
+  toolInput,
+  withConfigSource,
   MATCH_PREVIEW_DISCLAIMER,
   RENDER_PREVIEW_DISCLAIMER,
   TEST_PACKAGE_RULES_FAITHFUL_DISCLAIMER,
@@ -21,6 +24,9 @@ const optString = (description: string) => z.string().max(2048).optional().descr
 const optStringArray = (description: string) =>
   z.array(z.string().max(2048)).max(256).optional().describe(description);
 
+const SERVICE_DESCRIPTION =
+  "Offline \"what-if\": given a hypothetical dependency context and a config, report which `packageRules` match (in order), which matcher decided each, and what each matched rule contributes. Answers \"why didn't my rule match?\". Rules are evaluated with Renovate's REAL matchers in a worker thread (faithful), classified against the fields you actually supplied — a matcher that needs a field you didn't pass is reported as `unevaluatable`, never silently treated as a non-match. Matchers needing post-lookup data (matchUpdateTypes, matchCurrentVersion, matchNewValue, matchCurrentAge) or the merge-confidence API (matchConfidence) are unevaluatable offline; matchJsonata is advisory. Pass either `repo` (an `owner/repo` on this service's allowlist, fetched at `ref` or its default branch; its config is read and expanded) or `configContent` (an inline config); `externalPresets` opts into external preset expansion so `extends`-provided rules are included (same semantics as resolve_config). Deprecated matcher keys (matchPackagePatterns, …) are warned about — run migrate_config first. Also renders the effective branchName / commitMessage / prTitle (and groupName) for the synthetic dependency under `rendered` — a preview built from the fields you supplied, which lists the post-lookup template variables it could not fill. Run dry_run for full-fidelity confirmation.";
+
 export function registerTestPackageRules(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "test_package_rules",
@@ -28,13 +34,21 @@ export function registerTestPackageRules(server: McpServer, mode: ServerMode = S
       title: "Test which packageRules match a dependency",
       annotations: NETWORK_READ_ONLY_ANNOTATIONS,
       description:
-        "Offline \"what-if\": given a hypothetical dependency context and a config, report which `packageRules` match (in order), which matcher decided each, and what each matched rule contributes. Answers \"why didn't my rule match?\". Rules are evaluated with Renovate's REAL matchers in a worker thread (faithful), classified against the fields you actually supplied — a matcher that needs a field you didn't pass is reported as `unevaluatable`, never silently treated as a non-match. Matchers needing post-lookup data (matchUpdateTypes, matchCurrentVersion, matchNewValue, matchCurrentAge) or the merge-confidence API (matchConfidence) are unevaluatable offline; matchJsonata is advisory. Pass either `repoPath` (reads + expands the repo's config) or `configContent` (an inline config); `externalPresets`/`endpoint`/`platform` opt into external preset expansion so `extends`-provided rules are included (same semantics as resolve_config). Deprecated matcher keys (matchPackagePatterns, …) are warned about — run migrate_config first. Also renders the effective branchName / commitMessage / prTitle (and groupName) for the synthetic dependency under `rendered` — a preview built from the fields you supplied, which lists the post-lookup template variables it could not fill. Run dry_run for full-fidelity confirmation.",
-      inputSchema: z.object({
-        repoPath: pathString(
-          "Absolute path to the repository root. The tool locates and expands the repo's renovate config automatically.",
-        ).optional(),
+        mode.kind === "service"
+          ? SERVICE_DESCRIPTION
+          : "Offline \"what-if\": given a hypothetical dependency context and a config, report which `packageRules` match (in order), which matcher decided each, and what each matched rule contributes. Answers \"why didn't my rule match?\". Rules are evaluated with Renovate's REAL matchers in a worker thread (faithful), classified against the fields you actually supplied — a matcher that needs a field you didn't pass is reported as `unevaluatable`, never silently treated as a non-match. Matchers needing post-lookup data (matchUpdateTypes, matchCurrentVersion, matchNewValue, matchCurrentAge) or the merge-confidence API (matchConfidence) are unevaluatable offline; matchJsonata is advisory. Pass either `repoPath` (reads + expands the repo's config) or `configContent` (an inline config); `externalPresets`/`endpoint`/`platform` opt into external preset expansion so `extends`-provided rules are included (same semantics as resolve_config). Deprecated matcher keys (matchPackagePatterns, …) are warned about — run migrate_config first. Also renders the effective branchName / commitMessage / prTitle (and groupName) for the synthetic dependency under `rendered` — a preview built from the fields you supplied, which lists the post-lookup template variables it could not fill. Run dry_run for full-fidelity confirmation.",
+      inputSchema: toolInput(mode, {
+        ...repoFields(
+          mode,
+          mode.kind === "service"
+            ? "Repository (`owner/repo`) whose renovate config is located and expanded automatically."
+            : "Absolute path to the repository root. The tool locates and expands the repo's renovate config automatically.",
+          { optional: true },
+        ),
         configContent: configRecord(
-          "Inline config object whose packageRules to test — use instead of repoPath.",
+          mode.kind === "service"
+            ? "Inline config object whose packageRules to test — use instead of repo."
+            : "Inline config object whose packageRules to test — use instead of repoPath.",
         ).optional(),
         externalPresets: z
           .boolean()
@@ -42,13 +56,15 @@ export function registerTestPackageRules(server: McpServer, mode: ServerMode = S
           .describe(
             "When true, fetch external presets (github>, gitlab>, gitea>, forgejo>) over HTTPS so their packageRules are included — same credentials/behaviour as resolve_config. Default false.",
           ),
-        endpoint: endpointString(
-          "API base URL that `local>` presets are fetched from (with `platform`) — same semantics as resolve_config.",
-        ).optional(),
-        platform: z
-          .enum(FETCH_PLATFORMS)
-          .optional()
-          .describe("The platform `local>` presets live on — same semantics as resolve_config (routes only; never moves a token)."),
+        ...stdioOnly(mode, {
+          endpoint: endpointString(
+            "API base URL that `local>` presets are fetched from (with `platform`) — same semantics as resolve_config.",
+          ).optional(),
+          platform: z
+            .enum(FETCH_PLATFORMS)
+            .optional()
+            .describe("The platform `local>` presets live on — same semantics as resolve_config (routes only; never moves a token)."),
+        }),
         // Synthetic dependency context. All optional; supply what you're testing.
         depName: optString("Dependency name (matchDepNames; static)."),
         packageName: optString("Fully-qualified package name (matchPackageNames; static)."),
@@ -76,9 +92,9 @@ export function registerTestPackageRules(server: McpServer, mode: ServerMode = S
         mergeConfidenceLevel: optString("Merge-confidence level (matchConfidence; needs the merge-confidence API — unevaluatable offline)."),
       }),
     },
-    async ({ repoPath, configContent, externalPresets, endpoint, platform, ...ctx }) => {
-      const src = await loadConfigSource({ repoPath, configContent });
-      if ("error" in src) return { isError: true, content: [{ type: "text", text: src.error }] };
+    async (input, extra) =>
+      withConfigSource(mode, input, extra?.mcpReq.signal, async (src) => {
+      const { repoPath: _repoPath, repo: _repo, ref: _ref, configContent: _configContent, externalPresets, endpoint, platform, ...ctx } = input;
       const tokensError = hostTokensError(externalPresets);
       if (tokensError) return { isError: true, content: [{ type: "text", text: tokensError }] };
 
@@ -167,6 +183,6 @@ export function registerTestPackageRules(server: McpServer, mode: ServerMode = S
           },
         ],
       };
-    },
+      }),
   );
 }

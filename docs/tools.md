@@ -57,6 +57,23 @@ Rules every tool applies the same way (implemented once in `src/lib/toolInputs.t
 
 ---
 
+## Service mode
+
+`renovate-mcp serve` runs the same server over HTTP as a shared service (see [Deployment](deployment.md)). The tools are the same, with these input changes; anything not listed is unchanged. `write_config` is not offered in service mode.
+
+| Input (stdio) | Service mode |
+|---|---|
+| `repoPath` | replaced by `repo` (`owner/repo`, nested groups allowed) and optional `ref` (branch or tag; default branch otherwise) |
+| `configPath`, `reportPath`, `logPath`, `reportOutputPath` | removed. Configs come as `configContent`, reports as inline `report` |
+| `suggest_presets`' `presetsPath` | removed. Service mode suggests from the built-in catalogue only, so the tool stays offline and in-process |
+| `token`, `hostRules` | removed |
+| `platform`, `endpoint`, `presetPlatform` | removed. Routing comes from the server env only |
+| `dry_run`'s `repository`, `baseBranches`, `readConfigFromBaseBranch` | removed with remote runs. `ref` covers "try the config on a feature branch" |
+
+A removed input is absent from the tool's schema, and a call that sends one anyway is rejected before anything is fetched. `repo` is fetched as a shallow clone of an allowlisted repository, and messages name the repository (`acme/app`), never a server path. `test_package_rules` keeps its `repository` input in both modes: it is the synthetic value `matchRepositories` is tested against, not the repository to read.
+
+---
+
 ## `check_setup`
 
 Report Renovate CLI + validator availability, versions, and install hints. Also runs at server startup. Never returns `isError`: an incomplete setup is a successful diagnosis, reported through `ok: false` and `hints`.
