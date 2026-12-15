@@ -1,10 +1,11 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { suggestPresets } from "../lib/presetSuggester.js";
 import { pathString, queryString } from "../lib/inputLimits.js";
 import { OFFLINE_READ_ONLY_ANNOTATIONS } from "../lib/toolInputs.js";
 
-export function registerSuggestPresets(server: McpServer): void {
+export function registerSuggestPresets(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "suggest_presets",
     {

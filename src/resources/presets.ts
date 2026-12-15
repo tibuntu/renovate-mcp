@@ -1,5 +1,6 @@
 import { ResourceTemplate } from "@modelcontextprotocol/server";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import {
   PRESETS,
   PRESET_NAMES,
@@ -12,7 +13,7 @@ const BY_NAMESPACE = Map.groupBy(PRESET_NAMES, (name) => PRESETS[name]!.namespac
 
 const NAMESPACES: string[] = Array.from(BY_NAMESPACE.keys()).sort();
 
-export function registerPresetResources(server: McpServer): void {
+export function registerPresetResources(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerResource(
     "renovate-presets",
     "renovate://presets",

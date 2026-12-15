@@ -3,6 +3,7 @@ import path from "node:path";
 import { promises as fs } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import {
   run,
   resolveRenovateTool,
@@ -41,7 +42,7 @@ async function resolveWithExistingAncestor(p: string): Promise<string> {
 
 const FORCE_CONFIRMATION_TOKEN = "YES_OVERRIDE_VALIDATION";
 
-export function registerWriteConfig(server: McpServer): void {
+export function registerWriteConfig(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "write_config",
     {

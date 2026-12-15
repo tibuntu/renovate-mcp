@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { locateConfig } from "../lib/configLocations.js";
 import { pathString } from "../lib/inputLimits.js";
 import {
@@ -8,7 +9,7 @@ import {
 } from "../lib/toolInputs.js";
 import { z } from "zod";
 
-export function registerReadConfig(server: McpServer): void {
+export function registerReadConfig(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "read_config",
     {

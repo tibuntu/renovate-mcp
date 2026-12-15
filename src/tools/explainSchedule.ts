@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer, ToolCallback } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { runScheduleExplain, SCHEDULE_HORIZON_DAYS } from "../lib/scheduleWorker.js";
 import {
   EXPLAIN_SCHEDULE_FAITHFUL_DISCLAIMER,
@@ -109,7 +110,7 @@ const handler: ToolCallback<typeof inputSchema, typeof outputSchema> = async ({
   }
 };
 
-export function registerExplainSchedule(server: McpServer): void {
+export function registerExplainSchedule(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "explain_schedule",
     {

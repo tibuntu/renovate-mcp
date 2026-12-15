@@ -1,4 +1,5 @@
 import type { McpServer, ToolCallback } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { lintConfig, LINT_RULE_IDS } from "../lib/configLinter.js";
 import { configRecord, pathString } from "../lib/inputLimits.js";
 import { loadConfigFile, OFFLINE_READ_ONLY_ANNOTATIONS } from "../lib/toolInputs.js";
@@ -37,7 +38,7 @@ const handler: ToolCallback<typeof inputSchema, typeof outputSchema> = async ({
   return structuredResult({ clean: findings.length === 0, findings });
 };
 
-export function registerLintConfig(server: McpServer): void {
+export function registerLintConfig(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "lint_config",
     {

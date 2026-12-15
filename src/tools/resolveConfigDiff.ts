@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { FETCH_PLATFORMS, resolveConfig, type ResolveResult } from "../lib/presetResolver.js";
 import { diffResolvedConfigs } from "../lib/resolveConfigDiff.js";
 import { configRecord, endpointString, pathString } from "../lib/inputLimits.js";
@@ -33,7 +34,7 @@ async function resolveSide(
   return { ok: true, result, path: src.path };
 }
 
-export function registerResolveConfigDiff(server: McpServer): void {
+export function registerResolveConfigDiff(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "resolve_config_diff",
     {

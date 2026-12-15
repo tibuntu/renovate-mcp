@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { configRecord, endpointString, pathString } from "../lib/inputLimits.js";
 import { DEFAULT_MAX_FILES, explainPaths } from "../lib/pathSelection.js";
 import { FETCH_PLATFORMS } from "../lib/presetResolver.js";
@@ -14,7 +15,7 @@ import {
 const EXPLAIN_PATHS_DISCLAIMER =
   "Files are listed the way Renovate's local platform does (`git ls-files`, else a full walk) and filtered with a mirror of Renovate's own getIncludedFiles / filterIgnoredFiles; the config is resolved with Renovate's mergeChildConfig. Remote platforms list the base branch's committed tree, so uncommitted files may differ. Built-in managers' own managerFilePatterns are not applied — run dry_run with dryRunMode \"extract\" for the files each manager actually extracts.";
 
-export function registerExplainPaths(server: McpServer): void {
+export function registerExplainPaths(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "explain_paths",
     {

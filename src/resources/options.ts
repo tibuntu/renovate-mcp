@@ -1,5 +1,6 @@
 import { ResourceTemplate } from "@modelcontextprotocol/server";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import {
   OPTIONS,
   OPTION_NAMES,
@@ -25,7 +26,7 @@ const GLOBAL_OPTION_NAMES: string[] = OPTION_NAMES.filter(
   (name) => OPTIONS[name]!.globalOnly,
 );
 
-export function registerOptionResources(server: McpServer): void {
+export function registerOptionResources(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerResource(
     "renovate-options",
     "renovate://options",

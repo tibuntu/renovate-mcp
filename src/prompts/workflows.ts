@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { NO_CONFIG_FOUND } from "../lib/toolInputs.js";
 
 // ponytail: prompts return exactly one user-role text message each — the
@@ -19,7 +20,7 @@ function userMessage(text: string) {
 // newline from smuggling extra instruction lines in.
 const VERSION_PATTERN = /^[\w.+-]+$/;
 
-export function registerWorkflowPrompts(server: McpServer): void {
+export function registerWorkflowPrompts(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerPrompt(
     "design-renovate-config",
     {

@@ -1,10 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { runMigration } from "../lib/migrationWorker.js";
 import { configRecord, pathString } from "../lib/inputLimits.js";
 import { loadConfigFile, OFFLINE_READ_ONLY_ANNOTATIONS } from "../lib/toolInputs.js";
 import { z } from "zod";
 
-export function registerMigrateConfig(server: McpServer): void {
+export function registerMigrateConfig(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "migrate_config",
     {

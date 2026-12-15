@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import {
   previewCustomManager,
   type CustomManager,
@@ -31,7 +32,7 @@ const managerSchema = z
     message: "manager requires managerFilePatterns (or the deprecated fileMatch)",
   });
 
-export function registerPreviewCustomManager(server: McpServer): void {
+export function registerPreviewCustomManager(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   server.registerTool(
     "preview_custom_manager",
     {
