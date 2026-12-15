@@ -136,6 +136,17 @@ describe("resolveReportInput", () => {
     expect(await resolveReportInput({ report: { reportPath: saved, repoCount: 1, updateCount: 0 } })).toEqual(expected);
     expect(await resolveReportInput({ report: { ok: true, report: { reportPath: saved } } })).toEqual(expected);
   });
+
+  it("does not follow a pointer when told not to", async () => {
+    const res = await resolveReportInput({ report: { reportPath: "/etc/hostname" } }, { followPointers: false });
+    expect(res).toEqual({ ok: true, value: { reportPath: "/etc/hostname" }, source: "inline" });
+    const nested = { ok: true, report: { reportPath: path.join(scratch, "missing.json") } };
+    expect(await resolveReportInput({ report: nested }, { followPointers: false })).toEqual({
+      ok: true,
+      value: nested,
+      source: "inline",
+    });
+  });
 });
 
 describe("readLogPath: memory", () => {
