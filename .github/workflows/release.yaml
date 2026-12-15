@@ -20,7 +20,7 @@ jobs:
     steps:
       - name: Release Please
         id: rp
-        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         with:
           # Use a PAT (or GitHub App token) instead of GITHUB_TOKEN so the release
           # PR is attributed to a real identity. PRs opened by GITHUB_TOKEN do not
