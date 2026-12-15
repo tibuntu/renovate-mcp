@@ -49,6 +49,18 @@ export function refNameError(ref: string): string | null {
   return `\`ref\` must be a branch or tag name (got: ${ref}).`;
 }
 
+/**
+ * Null when `version` (as `git --version` prints it after "git version") is at
+ * least 2.32, else the one-line refusal. Older git silently ignores
+ * GIT_CONFIG_COUNT/KEY/VALUE (2.31) and GIT_CONFIG_GLOBAL (2.32), which carry
+ * every clone hardening setting below.
+ */
+export function gitVersionError(version: string): string | null {
+  const m = /^(\d+)\.(\d+)/.exec(version);
+  if (m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 32))) return null;
+  return `Service mode needs git 2.32 or newer (found ${JSON.stringify(version)}): older git ignores the clone hardening settings.`;
+}
+
 export type FetchResult = { ok: true; dir: string; remove(): Promise<void> } | { ok: false; error: string };
 
 const TOKEN_USER: Record<HostedPlatform, string> = {

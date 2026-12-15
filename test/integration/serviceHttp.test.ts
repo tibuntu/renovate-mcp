@@ -7,6 +7,7 @@ import { SERVICE_BODY_MAX_BYTES } from "../../src/serve.js";
 import { startServer } from "../helpers/mcpSession.js";
 import {
   SERVICE_TEST_ENV,
+  makeFakeGit,
   runServe,
   startService,
   type ServiceSession,
@@ -84,6 +85,19 @@ describe("renovate-mcp serve", () => {
     const res = await runServe({ ...SERVICE_TEST_ENV, ...env });
     expect(res.code).toBe(1);
     expect(res.stderr).toContain(needle);
+    expect(res.stderr).not.toContain("service listening");
+    expect(res.stderr.trim().split("\n")).toHaveLength(1);
+  });
+
+  it("refuses to start on git older than 2.32", async () => {
+    tmpRoot = await mkdtemp(path.join(tmpdir(), "svc-old-git-"));
+    const res = await runServe({
+      ...SERVICE_TEST_ENV,
+      RENOVATE_MCP_GIT_BIN: await makeFakeGit(tmpRoot),
+      FAKE_GIT_VERSION: "2.30.0",
+    });
+    expect(res.code).toBe(1);
+    expect(res.stderr).toContain("git 2.32 or newer");
     expect(res.stderr).not.toContain("service listening");
     expect(res.stderr.trim().split("\n")).toHaveLength(1);
   });

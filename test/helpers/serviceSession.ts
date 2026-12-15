@@ -153,7 +153,7 @@ const FAKE_GIT = `
 const fs = process.getBuiltinModule("node:fs");
 const args = process.argv.slice(2);
 if (args.includes("--version")) {
-  process.stdout.write("git version 2.99.0\\n");
+  process.stdout.write("git version " + (process.env.FAKE_GIT_VERSION || "2.99.0") + "\\n");
   process.exit(0);
 }
 if (!args.includes("clone")) process.exit(0);
@@ -173,7 +173,7 @@ if (!process.env.FAKE_GIT_SOURCE || !fs.existsSync(src)) {
 fs.cpSync(src, args[args.length - 1], { recursive: true });
 `;
 
-/** Write a fake `git` (node script, chmod 755) into `dir`. `clone`: takes `<owner>/<repo>` from the URL argument (path without `.git`) and copies `$FAKE_GIT_SOURCE/<owner>/<repo>` into the last argument; a missing source directory exits 128. Appends {argv, env: GIT_* only} as a JSON line to FAKE_GIT_DUMP, sleeps FAKE_GIT_SLEEP_MS, exits FAKE_GIT_EXIT when set. `--version`: prints `git version 2.99.0`. */
+/** Write a fake `git` (node script, chmod 755) into `dir`. `clone`: takes `<owner>/<repo>` from the URL argument (path without `.git`) and copies `$FAKE_GIT_SOURCE/<owner>/<repo>` into the last argument; a missing source directory exits 128. Appends {argv, env: GIT_* only} as a JSON line to FAKE_GIT_DUMP, sleeps FAKE_GIT_SLEEP_MS, exits FAKE_GIT_EXIT when set. `--version`: prints `git version $FAKE_GIT_VERSION` (default 2.99.0). */
 export async function makeFakeGit(dir: string): Promise<string> {
   const file = path.join(dir, "git");
   await writeFile(file, `#!${process.execPath}\n${FAKE_GIT}`);

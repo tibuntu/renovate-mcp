@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { chmod, lstat, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fetchRepo, refNameError, repoNameError, type FetchResult } from "../../src/lib/repoFetch.js";
+import { fetchRepo, gitVersionError, refNameError, repoNameError, type FetchResult } from "../../src/lib/repoFetch.js";
 import type { ServiceRuntime } from "../../src/lib/serverMode.js";
 import { makeFixtureHost, testRuntime } from "../helpers/gitFixture.js";
 
@@ -16,6 +16,11 @@ const err = (r: FetchResult): Err => {
   if (r.ok) throw new Error(`expected an error, got ${r.dir}`);
   return r;
 };
+
+describe("gitVersionError", () => {
+  it.each(["2.32.0", "2.39.3", "2.40.0.windows.1", "3.0.0"])("accepts %s", (v) => expect(gitVersionError(v)).toBeNull());
+  it.each(["2.31.8", "2.30.0", "1.99.0", "weird"])("refuses %s", (v) => expect(gitVersionError(v)).toContain("2.32"));
+});
 
 describe("repoNameError / refNameError", () => {
   it.each([

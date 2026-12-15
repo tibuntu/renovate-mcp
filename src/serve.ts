@@ -8,6 +8,7 @@ import { buildServer } from "./server.js";
 import { REPORT_JSON_MAX_BYTES } from "./lib/inputLimits.js";
 import { logError } from "./lib/log.js";
 import { formatMissingBinaryError, gitBin, installExitHooks, run } from "./lib/renovateCli.js";
+import { gitVersionError } from "./lib/repoFetch.js";
 import type { ServerMode } from "./lib/serverMode.js";
 import { createLimiter, loadServiceConfig, type ServiceConfig } from "./lib/serviceConfig.js";
 import { checkSetup } from "./lib/setupCheck.js";
@@ -90,6 +91,12 @@ export async function serve(): Promise<void> {
     gitVersion = /git version (\S+)/.exec(out.stdout)?.[1] ?? out.stdout.trim();
   } catch (err) {
     logError(formatMissingBinaryError("git", err as Error));
+    process.exitCode = 1;
+    return;
+  }
+  const tooOld = gitVersionError(gitVersion);
+  if (tooOld) {
+    logError(tooOld);
     process.exitCode = 1;
     return;
   }

@@ -44,7 +44,9 @@ Read this before pointing the service at anything.
 | `RENOVATE_ENDPOINT` | platform's public API | Home API endpoint for a self-hosted platform. Must be `https://`. |
 | existing token variables | | `RENOVATE_TOKEN`, `<PLATFORM>_TOKEN`, `GITHUB_COM_TOKEN`, `RENOVATE_MCP_HOST_TOKENS`, bound to hosts as in [ADR-0008](adrs/0008-host-scoped-credentials.md). The clone uses the platform token for the home host; `GITHUB_COM_TOKEN` never clones. With no token the clone is anonymous, which works for public repositories. |
 
-The service exits 1 with one line on stderr, and never listens, when `RENOVATE_PLATFORM` is not a hosted platform, when neither `RENOVATE_MCP_AUTH_TOKEN` nor `RENOVATE_MCP_ALLOW_UNAUTHENTICATED=true` is set, when `RENOVATE_MCP_ALLOWED_REPOS` or `RENOVATE_MCP_HOST_TOKENS` is malformed, or when `git` or the Renovate binaries cannot be run.
+The service exits 1 with one line on stderr, and never listens, when `RENOVATE_PLATFORM` is not a hosted platform, when neither `RENOVATE_MCP_AUTH_TOKEN` (a whitespace-only value counts as unset) nor `RENOVATE_MCP_ALLOW_UNAUTHENTICATED=true` is set, when `RENOVATE_MCP_ALLOWED_REPOS`, `RENOVATE_MCP_ALLOWED_HOSTS`, `RENOVATE_MCP_ALLOWED_ORIGINS` or `RENOVATE_MCP_HOST_TOKENS` is malformed, when `RENOVATE_ENDPOINT` is not `https://`, when `git` or the Renovate binaries cannot be run, or when `git` is older than 2.32.
+
+**git 2.32 or newer is required.** Every clone hardening setting (`core.symlinks=false`, `core.hooksPath`, an empty `credential.helper`, `http.followRedirects=false`, the token header) reaches git through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n` (git 2.31) and `GIT_CONFIG_GLOBAL` (git 2.32). Older git ignores them without a word, so the service refuses to start on it.
 
 ## HTTP surface
 

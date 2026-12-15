@@ -58,7 +58,7 @@ Gitea / Forgejo tokens go out as `Authorization: Bearer …`; Bitbucket tokens a
 
 `renovate-mcp serve` runs the server over HTTP instead of stdio: `POST /mcp` serves MCP statelessly (no session id), `GET /healthz` and `GET /readyz` answer `200 ok` without a token and reveal no configuration. On `/mcp` the checks run in this order: `Host` (403), `Origin` (403), bearer token (401, `WWW-Authenticate: Bearer`); a refused request never reaches the MCP handler. A body over twice the inline-report cap plus 1 MiB gets 413. `SIGTERM` kills running children, sweeps the temp directories and exits.
 
-The service refuses to start (exit 1, one line on stderr, never listens) when `RENOVATE_PLATFORM` is not a hosted platform, when neither `RENOVATE_MCP_AUTH_TOKEN` nor `RENOVATE_MCP_ALLOW_UNAUTHENTICATED=true` is set, when `RENOVATE_MCP_ALLOWED_REPOS` or `RENOVATE_MCP_HOST_TOKENS` is malformed, or when `git` or the Renovate binaries cannot be run.
+The service refuses to start (exit 1, one line on stderr, never listens) when `RENOVATE_PLATFORM` is not a hosted platform, when neither `RENOVATE_MCP_AUTH_TOKEN` (a whitespace-only value counts as unset) nor `RENOVATE_MCP_ALLOW_UNAUTHENTICATED=true` is set, when `RENOVATE_MCP_ALLOWED_REPOS`, `RENOVATE_MCP_ALLOWED_HOSTS`, `RENOVATE_MCP_ALLOWED_ORIGINS` or `RENOVATE_MCP_HOST_TOKENS` is malformed, when `RENOVATE_ENDPOINT` is not `https://`, when `git` or the Renovate binaries cannot be run, or when `git` is older than 2.32 (the clone hardening below travels in `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` and `GIT_CONFIG_GLOBAL`, which older git silently ignores). `RENOVATE_MCP_AUTH_TOKEN` is never passed on to a child process.
 
 | Variable | Default | Meaning |
 |---|---|---|

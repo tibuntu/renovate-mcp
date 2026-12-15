@@ -193,7 +193,8 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
     // would otherwise outlive it.
     const child = spawn(cmd, args, {
       cwd: opts.cwd ?? scratchCwd,
-      env: { ...process.env, ...opts.env },
+      // The service bearer token is ours alone; no child gets it.
+      env: { ...process.env, ...opts.env, RENOVATE_MCP_AUTH_TOKEN: undefined },
       stdio: ["pipe", "pipe", "pipe"],
       detached: true,
     });

@@ -4,7 +4,7 @@ import { PUBLIC_HOST, parseHostTokens } from "./hostTokens.js";
 
 export interface ServiceConfig {
   port: number; // RENOVATE_MCP_PORT, default 8080, 0..65535 (0 = OS picks; tests)
-  authToken?: string; // RENOVATE_MCP_AUTH_TOKEN; empty string counts as unset
+  authToken?: string; // RENOVATE_MCP_AUTH_TOKEN, trimmed; empty or whitespace-only counts as unset
   allowedRepos: string[]; // RENOVATE_MCP_ALLOWED_REPOS, default []
   allowedHosts?: string[]; // RENOVATE_MCP_ALLOWED_HOSTS; absent when unset
   allowedOrigins?: string[]; // RENOVATE_MCP_ALLOWED_ORIGINS; absent when unset
@@ -54,7 +54,7 @@ export function loadServiceConfig(
     };
   }
 
-  const authToken = env.RENOVATE_MCP_AUTH_TOKEN || undefined;
+  const authToken = env.RENOVATE_MCP_AUTH_TOKEN?.trim() || undefined;
   if (!authToken && env.RENOVATE_MCP_ALLOW_UNAUTHENTICATED !== "true") {
     return {
       ok: false,
