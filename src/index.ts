@@ -22,8 +22,14 @@ if (process.platform === "win32") {
   process.exit(1);
 }
 
-const setup = await checkSetup();
-const server = buildServer(STDIO_MODE, setup);
-
-const transport = new StdioServerTransport();
-await server.connect(transport);
+const command = process.argv[2];
+if (command === "serve") {
+  await (await import("./serve.js")).serve();
+} else if (command !== undefined) {
+  process.stderr.write("Usage: renovate-mcp [serve]\n");
+  process.exitCode = 1;
+} else {
+  const setup = await checkSetup();
+  const server = buildServer(STDIO_MODE, setup);
+  await server.connect(new StdioServerTransport());
+}
