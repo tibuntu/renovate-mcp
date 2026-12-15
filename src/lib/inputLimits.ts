@@ -35,6 +35,12 @@ export const endpointString = (description: string) =>
 export const repositoryString = (description: string) =>
   z.string().max(REPOSITORY_MAX_BYTES).describe(description);
 
+export const repoString = (description: string) =>
+  z.string().max(REPOSITORY_MAX_BYTES).describe(description);
+
+export const refString = (description: string) =>
+  z.string().max(BRANCH_NAME_MAX_BYTES).describe(description);
+
 export const filenameString = (description: string) =>
   z.string().max(FILENAME_MAX_BYTES).describe(description);
 
