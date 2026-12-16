@@ -26,6 +26,10 @@
 //     `dist/modules/platform/gitea/utils.js`
 //                                           — ADR-0009 (dry_run preset
 //                                             flattening worker)
+//   - `dist/modules/platform/local/index.js`
+//                                           — local-platform dry-run cap drift
+//                                             test oracle only (service-mode
+//                                             dry_run)
 // These shims give `tsc` typed signatures for those entry points.
 declare module "renovate/dist/config/migration.js" {
   export function migrateConfig(
@@ -139,4 +143,10 @@ declare module "renovate/dist/config/validation.js" {
 
 declare module "renovate/dist/modules/platform/gitea/utils.js" {
   export function trimTrailingApiPath(url: string): string;
+}
+
+declare module "renovate/dist/modules/platform/local/index.js" {
+  export function initPlatform(params: {
+    dryRun?: string | null;
+  }): Promise<{ dryRun: string }>;
 }
