@@ -59,7 +59,7 @@ Two tsconfigs: the root `tsconfig.json` includes both `src/` and `test/` and is 
 
 | When you touch | Read |
 |---|---|
-| A worker (`*Worker.ts`, `*WorkerImpl.ts`) | `docs/architecture.md`, the matching "Worker isolation" section, and ADR-0001 / 0004 / 0006 / 0007 / 0009 (`docs/adrs/`) |
+| A worker (`*Worker.ts`, `*WorkerImpl.ts`) | `docs/architecture.md`, the matching "Worker isolation" section, and ADR-0001 / 0004 / 0006 / 0007 / 0009 / 0011 (`docs/adrs/`) |
 | `write_config` or `configWriter.ts` | ADR-0002, `docs/tools.md#write_config` |
 | `preview_custom_manager` | ADR-0003, `docs/tools.md#preview_custom_manager`, `docs/architecture.md#jsonata-worker-isolation` |
 | `suggest_presets` | ADR-0005 |

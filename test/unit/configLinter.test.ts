@@ -1,6 +1,11 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { LINT_RULE_IDS, lintConfig } from "../../src/lib/configLinter.js";
+import {
+  LINT_RULE_IDS,
+  lintConfig,
+  lintConfigWithRenovate,
+  type LintFinding,
+} from "../../src/lib/configLinter.js";
 
 describe("lint_config description", () => {
   it("states the real number of rules", () => {
@@ -1619,5 +1624,56 @@ describe("deprecated-key inside packageRules (PackageRulesMigration keys)", () =
     const [finding] = deprecated({ excludedPackageNames: ["x"] });
     expect(finding).toBeDefined();
     expect(finding!.suggestion).toBeUndefined();
+  });
+});
+
+describe("lintConfigWithRenovate (worker-backed checks, ADR-0011)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const byRule = (findings: LintFinding[], ruleId: string) =>
+    findings.filter((f) => f.ruleId === ruleId).map((f) => f.path);
+
+  it("validates schedule and automergeSchedule entries with Renovate's parser", async () => {
+    const { findings } = await lintConfigWithRenovate({
+      timezone: "Europe/Berlin",
+      schedule: ["every blue moon", "on a whim", "at some point", "before 5am on monday", "* 0-3 * * *"],
+      automergeSchedule: "every blue moon",
+      packageRules: [{ matchPackageNames: ["x"], schedule: ["every weekend"] }],
+    });
+    expect(byRule(findings, "invalid-schedule")).toEqual([
+      "schedule[0]",
+      "schedule[1]",
+      "schedule[2]",
+      "automergeSchedule",
+    ]);
+    expect(findings[0]!.message).toContain('Failed to parse "every blue moon"');
+  });
+
+  it("drops a heuristic invalid-schedule finding Renovate accepts", async () => {
+    // Cron `L` (last day of month) fails the heuristic's cron shape; Renovate accepts it.
+    const config = { timezone: "UTC", schedule: ["* 0-3 L * *"] };
+    expect(byRule(lintConfig(config), "invalid-schedule")).toEqual(["schedule[0]"]);
+    const { findings } = await lintConfigWithRenovate(config);
+    expect(byRule(findings, "invalid-schedule")).toEqual([]);
+  });
+
+  it("does not send 'at any time' or an empty schedule", async () => {
+    vi.stubEnv("RENOVATE_MCP_LINT_WORKER_ENTRY", "/nonexistent/lintWorkerImpl.js");
+    const { findings, warnings } = await lintConfigWithRenovate({ schedule: ["at any time", ""] });
+    expect(findings).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  it("falls back to the offline result with a warning when the worker cannot run", async () => {
+    vi.stubEnv("RENOVATE_MCP_LINT_WORKER_ENTRY", "/nonexistent/lintWorkerImpl.js");
+    const { findings, warnings } = await lintConfigWithRenovate({
+      timezone: "UTC",
+      schedule: ["whenever"],
+    });
+    expect(byRule(findings, "invalid-schedule")).toEqual(["schedule[0]"]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("offline heuristic");
   });
 });

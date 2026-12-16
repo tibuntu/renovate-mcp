@@ -1,6 +1,6 @@
 import type { McpServer, ToolCallback } from "@modelcontextprotocol/server";
 import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
-import { lintConfig, LINT_RULE_IDS } from "../lib/configLinter.js";
+import { lintConfigWithRenovate, LINT_RULE_IDS } from "../lib/configLinter.js";
 import { configRecord, pathString } from "../lib/inputLimits.js";
 import { loadConfigFile, OFFLINE_READ_ONLY_ANNOTATIONS, stdioOnly, toolInput } from "../lib/toolInputs.js";
 import { errorResult, structuredResult } from "../lib/toolResults.js";
@@ -29,6 +29,7 @@ const outputSchema = z.object({
       suggestion: z.string().optional(),
     }),
   ),
+  warnings: z.array(z.string()).optional(),
 });
 
 const makeHandler =
@@ -37,8 +38,12 @@ const makeHandler =
     const loaded = await loadConfigFile({ configPath, configContent }, mode);
     if (!loaded.ok) return errorResult(loaded.error);
 
-    const findings = lintConfig(loaded.config);
-    return structuredResult({ clean: findings.length === 0, findings });
+    const { findings, warnings } = await lintConfigWithRenovate(loaded.config);
+    return structuredResult({
+      clean: findings.length === 0,
+      findings,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    });
   };
 
 export function registerLintConfig(server: McpServer, mode: ServerMode = STDIO_MODE): void {
@@ -49,8 +54,8 @@ export function registerLintConfig(server: McpServer, mode: ServerMode = STDIO_M
       annotations: OFFLINE_READ_ONLY_ANNOTATIONS,
       description:
         mode.kind === "service"
-          ? "Run a semantic lint pass over a Renovate config. Complements validate_config: schema validation catches structural bugs, this catches Renovate-specific footguns schema validation misses — 16 rules, e.g. malformed `/…/` regexes, unknown managers and datasources, deprecated keys, invalid schedules, inline secrets; see docs/tools.md#lint_config. Each finding includes a severity ('error' | 'warn'). Offline; does not shell out. Pass configContent (inline object)."
-          : "Run a semantic lint pass over a Renovate config. Complements validate_config: schema validation catches structural bugs, this catches Renovate-specific footguns schema validation misses — 16 rules, e.g. malformed `/…/` regexes, unknown managers and datasources, deprecated keys, invalid schedules, inline secrets; see docs/tools.md#lint_config. Each finding includes a severity ('error' | 'warn'). Offline; does not shell out. Pass either configPath (file on disk, JSON, JSONC or JSON5) or configContent (inline object).",
+          ? "Run a semantic lint pass over a Renovate config. Complements validate_config: schema validation catches structural bugs, this catches Renovate-specific footguns schema validation misses — 16 rules, e.g. malformed `/…/` regexes, unknown managers and datasources, deprecated keys, invalid schedules, inline secrets; see docs/tools.md#lint_config. Each finding includes a severity ('error' | 'warn'). Offline, no shell-out; Renovate checks schedules in a worker. Pass configContent (inline object)."
+          : "Run a semantic lint pass over a Renovate config. Complements validate_config: schema validation catches structural bugs, this catches Renovate-specific footguns schema validation misses — 16 rules, e.g. malformed `/…/` regexes, unknown managers and datasources, deprecated keys, invalid schedules, inline secrets; see docs/tools.md#lint_config. Each finding includes a severity ('error' | 'warn'). Offline, no shell-out; Renovate checks schedules in a worker. Pass either configPath (file on disk, JSON, JSONC or JSON5) or configContent (inline object).",
       inputSchema: toolInput(mode, inputShape(mode)) as unknown as typeof inputSchema,
       outputSchema,
     },
