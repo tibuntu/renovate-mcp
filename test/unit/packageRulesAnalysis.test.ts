@@ -410,4 +410,10 @@ describe("resolvePackageRules — nested extends", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("collapses unexpanded-template warnings into one line", async () => {
+    const { warnings } = await resolvePackageRules({ extends: ["config:recommended"] }, {});
+    const templated = warnings.filter((w) => w.includes("templates other than {{argN}}"));
+    expect(templated).toHaveLength(1);
+    expect(warnings.some((w) => w.includes("Preset uses template"))).toBe(false);
+  });
 });

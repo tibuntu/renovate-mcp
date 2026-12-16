@@ -5,7 +5,9 @@ import { startService } from "../helpers/serviceSession.js";
 // Every client that loads tool schemas up front pays for this payload on every request.
 // Raise the ceiling in the same commit as the change that needs it, and say why there.
 // 54,000 → 56,500: outputSchemas for lint_config and explain_schedule (+~2,450).
-const MAX_TOOLS_LIST_CHARS = 56_500;
+// 56,500 → 56,800: test_package_rules' `verbose` input and lint_config's `warnings`
+// output field (+~300, after trimming the descriptions they touched).
+const MAX_TOOLS_LIST_CHARS = 56_800;
 
 type Session = Pick<McpSession, "close"> & { request<T>(method: string): Promise<{ result?: T }> };
 const MODES: Array<[string, () => Promise<Session>]> = [

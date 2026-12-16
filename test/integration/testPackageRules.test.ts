@@ -34,8 +34,13 @@ interface Body {
   ruleCount: number;
   matchedRuleCount: number;
   matchedRules: Array<{ index: number; matchedBy: string[]; contributedConfig?: Record<string, unknown> }>;
-  unmatchedRules: Array<{ index: number; decidedBy: string[] }>;
-  unevaluatable: Array<{ ruleIndex: number; matcher: string; reason: string }>;
+  unmatchedRules: Array<{ index?: number; decidedBy: string[]; rule?: Record<string, unknown>; ruleIndexes?: number[] }>;
+  unevaluatable: Array<{
+    ruleIndex?: number;
+    matcher: string;
+    reason: string;
+    ruleIndexes?: number[];
+  }>;
   effectiveConfig: Record<string, unknown>;
   rendered?: {
     renderQuality: string;
@@ -240,7 +245,7 @@ describe("test_package_rules", () => {
   });
 });
 
-describe("test_package_rules — nested extends", () => {
+describe("test_package_rules — nested extends and output size", () => {
   const apollo = {
     configContent: {
       packageRules: [{ extends: ["packages:apollographql"], groupName: "Apollo GraphQL packages" }],
@@ -257,7 +262,7 @@ describe("test_package_rules — nested extends", () => {
     expect(body.matchQuality).toBe("faithful");
     expect(body.matchedRuleCount).toBe(0);
     expect(body.unevaluatable).toEqual([
-      expect.objectContaining({ ruleIndex: 0, matcher: "matchSourceUrls", reason: "missing-input-field" }),
+      expect.objectContaining({ matcher: "matchSourceUrls", reason: "missing-input-field", ruleIndexes: [0] }),
     ]);
     expect(body.effectiveConfig.groupName).toBeUndefined();
     expect(body.warnings.some((w) => w.includes("nested `extends`"))).toBe(false);
@@ -273,7 +278,7 @@ describe("test_package_rules — nested extends", () => {
     expect(body.rendered?.groupName).toBe("Apollo GraphQL packages");
   });
 
-  it("gives a plain npm dependency no monorepo group under config:recommended", async () => {
+  it("gives a plain npm dependency no monorepo group under config:recommended, within a size budget", async () => {
     session = await startServer({});
     const result = await call({
       configContent: { extends: ["config:recommended"] },
@@ -283,7 +288,9 @@ describe("test_package_rules — nested extends", () => {
       packageName: "renovate",
       depType: "dependencies",
     });
-    const body = JSON.parse(result.content[0]!.text) as Body;
+    const text = result.content[0]!.text;
+    expect(text.length).toBeLessThan(30_000);
+    const body = JSON.parse(text) as Body;
     expect(body.matchQuality).toBe("faithful");
     expect(body.ruleCount).toBeGreaterThan(100);
     expect(body.effectiveConfig.groupName).toBeUndefined();
@@ -292,10 +299,23 @@ describe("test_package_rules — nested extends", () => {
     for (const m of body.matchedRules) {
       expect(Object.keys(m.contributedConfig ?? {}).filter((k) => k.startsWith("group"))).toEqual([]);
     }
+    expect(body.unmatchedRules[0]).not.toHaveProperty("rule");
+    const listed = body.unmatchedRules.flatMap((g) => g.ruleIndexes ?? []);
+    expect(listed).toHaveLength(body.ruleCount - body.matchedRuleCount);
   });
-});
 
-describe("test_package_rules — deprecated matcher keys", () => {
+  it("returns full rule bodies and per-rule unevaluatable entries with verbose: true", async () => {
+    session = await startServer({});
+    const body = JSON.parse((await call({ ...apollo, verbose: true })).content[0]!.text) as Body;
+    expect(body.unmatchedRules[0]!.rule).toEqual({
+      matchSourceUrls: ["https://github.com/apollographql/**"],
+      groupName: "Apollo GraphQL packages",
+    });
+    expect(body.unevaluatable).toEqual([
+      expect.objectContaining({ ruleIndex: 0, matcher: "matchSourceUrls", reason: "missing-input-field" }),
+    ]);
+  });
+
   it("warns about every deprecated matcher key PackageRulesMigration rewrites", async () => {
     session = await startServer({});
     const body = JSON.parse(
