@@ -151,11 +151,12 @@ The chart fails to render without `config.platform`, and the pod refuses to star
 
 ## Plain manifests
 
-`manifests/` holds the chart rendered with defaults (a Deployment, a Service and a ServiceAccount). Do not apply it unchanged: it names placeholders and a Secret that does not exist. Edit `manifests/deployment.yaml` first:
+`manifests/` holds the chart rendered with `config.platform=github` and `existingSecret=renovate-mcp` (the chart does not render without a platform; `scripts/render-manifests.sh` passes both), giving a Deployment, a Service and a ServiceAccount. Do not apply it unchanged: it names placeholders and a Secret that does not exist. Edit `manifests/deployment.yaml` first:
 
 1. `RENOVATE_PLATFORM`: set your platform (the file says `github`).
 2. `RENOVATE_MCP_ALLOWED_REPOS`: the file has `'[]'`, which allows no repository. Set a JSON array such as `'["acme/*"]'`.
 3. The Secret name under `envFrom` (`renovate-mcp`): keep it or change it to yours.
+4. For a self-hosted forge, add `RENOVATE_ENDPOINT` (the API URL of your forge) to the container `env`; without it Renovate and the clone use the platform's public host.
 
 Create that Secret in the target namespace before you apply, with the bearer token and the platform token (the `kubectl create secret generic renovate-mcp ...` command from the previous section). Without it the pod cannot start. Without `RENOVATE_MCP_AUTH_TOKEN` in it the service exits 1 with the startup refusal, since the manifest does not set `RENOVATE_MCP_ALLOW_UNAUTHENTICATED`.
 
@@ -163,18 +164,18 @@ Create that Secret in the target namespace before you apply, with the bearer tok
 kubectl apply -f manifests/
 ```
 
-The manifests have no Ingress or NetworkPolicy; use the chart for those, or write your own from the sections below. `manifests/` is generated from the chart by `scripts/render-manifests.sh`; change the chart and re-render with that script rather than editing `manifests/` by hand.
+The manifests have no Ingress or NetworkPolicy; use the chart for those, or write your own from the sections below. (In this repository, `manifests/` is generated from the chart by `scripts/render-manifests.sh`: contributors change the chart and re-render rather than editing `manifests/` by hand.)
 
 ## Ingress and timeouts
 
-- A `dry_run` can take up to 15 minutes (`timeoutMs` is capped at 15 minutes). Set the proxy read timeout to at least that. Most ingress controllers cut an idle response after 60 s by default, which kills a long `dry_run` mid-run. For ingress-nginx:
+- A `dry_run` can take up to 15 minutes (`timeoutMs` is capped at 15 minutes) plus the clone (up to 2 minutes), and without a `progressToken` nothing is written until the result. Set the proxy read timeout to at least 1080 s. Most ingress controllers cut an idle response after 60 s by default, which kills a long `dry_run` mid-run. For ingress-nginx:
 
   ```yaml
   ingress:
     enabled: true
     className: nginx
     annotations:
-      nginx.ingress.kubernetes.io/proxy-read-timeout: "900"
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "1080"
       nginx.ingress.kubernetes.io/proxy-buffering: "off"
     hosts:
       - host: mcp.example.com
@@ -194,7 +195,7 @@ The manifests have no Ingress or NetworkPolicy; use the chart for those, or writ
 
 ## Network policy
 
-`networkPolicy.enabled=true` renders an egress-only policy for the pods. It allows DNS and the public internet, and denies private ranges, link-local addresses (cloud metadata endpoints) and CGNAT ranges. It sets no ingress rules.
+`networkPolicy.enabled=true` renders an egress-only policy for the pods. It allows DNS and the public internet, and denies private ranges, link-local addresses (cloud metadata endpoints) and CGNAT ranges. It sets no ingress rules. The policy has only an IPv4 `ipBlock`, so public IPv6 egress is denied on a dual-stack cluster.
 
 Enable it. A repository's config can make Renovate fetch arbitrary registry URLs from inside the service, and the cluster network is the thing you do not want it to reach. A platform on a private address (a self-hosted GitLab on `10.20.0.5`, say) is also blocked, so allow it with `extraEgress`, verbatim NetworkPolicy egress rules:
 
@@ -213,7 +214,7 @@ A NetworkPolicy needs a CNI that enforces it. The same applies to an internal pa
 
 ## Proxies and private CAs
 
-Proxies: set `HTTPS_PROXY` and `NO_PROXY` through `extraEnv`. They reach the server, git's HTTP transport and the Renovate child.
+Proxies: set `HTTPS_PROXY` and `NO_PROXY` through `extraEnv`. Git's HTTP transport and the Renovate child honour them directly. The server's own requests (preset fetches for `resolve_config` with `externalPresets`, and the `check_setup` endpoint probe) use Node's built-in `fetch`, which ignores them unless `NODE_USE_ENV_PROXY=1` is set too.
 
 Private CA: mount the CA file with `extraVolumes` and `extraVolumeMounts`, then point the clone and Node at it through `extraEnv`:
 
@@ -231,13 +232,15 @@ extraEnv:
     value: http://proxy.corp.example:3128
   - name: NO_PROXY
     value: .cluster.local,.svc,10.0.0.0/8
+  - name: NODE_USE_ENV_PROXY
+    value: "1"
   - name: GIT_SSL_CAINFO
     value: /etc/forge-ca/ca.pem
   - name: NODE_EXTRA_CA_CERTS
     value: /etc/forge-ca/ca.pem
 ```
 
-- `GIT_SSL_CAINFO` is used by the repository clone. It replaces git's CA bundle for the clone, so the file must hold the forge host's full chain. (`GIT_SSL_CAPATH` is honoured too.)
+- `GIT_SSL_CAINFO` is used by the repository clone. It replaces git's CA bundle for the clone, so the file must hold the CA certificate(s) that issued the forge's certificate: the root plus any intermediates the server does not send. (`GIT_SSL_CAPATH` is honoured too.)
 - `NODE_EXTRA_CA_CERTS` covers preset fetches and Renovate lookups.
 - Every other inherited `GIT_*` variable is dropped before the clone. `GIT_SSL_NO_VERIFY` is ignored; verification cannot be switched off.
 
