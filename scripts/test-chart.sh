@@ -53,4 +53,22 @@ rejects "${base[@]}" --set config.allowedRepos=null
 rejects "${base[@]}" --set config=null
 rejects "${base[@]}" --set config.maxConcurrentRuns=0
 rejects "${base[@]}" --set replicaCount=0
+out=$(render "${base[@]}" --set ingress.enabled=true --set ingress.className=nginx \
+  --set-json 'ingress.hosts=[{"host":"mcp.example.com","paths":[{"path":"/","pathType":"Prefix"}]}]' \
+  --set-json 'ingress.annotations={"nginx.ingress.kubernetes.io/proxy-read-timeout":"900"}')
+has "$out" 'kind: Ingress'
+has "$out" 'host: "mcp.example.com"'
+has "$out" 'ingressClassName: nginx'
+has "$out" 'proxy-read-timeout: "900"'
+rejects "${base[@]}" --set ingress.enabled=true
+
+out=$(render "${base[@]}" --set networkPolicy.enabled=true \
+  --set-json 'networkPolicy.extraEgress=[{"to":[{"ipBlock":{"cidr":"10.20.0.5/32"}}]}]')
+has "$out" 'kind: NetworkPolicy'
+has "$out" '- Egress'
+lacks "$out" '- Ingress'
+has "$out" 'cidr: 0.0.0.0/0'
+for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10; do has "$out" "- $cidr"; done
+has "$out" 'port: 53'
+has "$out" 'cidr: 10.20.0.5/32'
 echo "chart checks passed"
