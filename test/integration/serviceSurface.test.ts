@@ -99,6 +99,56 @@ describe("service surface", () => {
     expect(bad.repo.error).toContain("`repo`");
     const ok = JSON.parse(text(await call("check_setup", { repo: "acme/app" })).split("\n\n").slice(1).join("\n\n"));
     expect(ok.repo).toEqual({ name: "acme/app", allowed: true });
+    // `allowed` is the allowlist's answer only, and the report says so.
+    expect(ok.hints.join("\n")).toMatch(/`allowed` only means the allowlist permits `acme\/app`.*`probe: true`/);
+    expect(await gitDumpCount()).toBe(0);
+  });
+
+  describe("check_setup probe", () => {
+    const report = async (args: Record<string, unknown>) => {
+      const t = text(await call("check_setup", args));
+      expect(t).not.toContain("ghp_it");
+      expect(t).not.toMatch(/\/(usr|tmp|home|var|opt|Users)\//);
+      return JSON.parse(t.slice(t.indexOf("\n{") + 1)) as { repo?: Record<string, unknown>; hints: string[] };
+    };
+
+    it("reports a readable repo from one ls-remote, with the token in the environment only", async () => {
+      await mkdir(path.join(root, "src/acme/app"), { recursive: true });
+      const before = await gitDumpCount();
+      const r = await report({ repo: "acme/app", probe: true });
+      expect(r.repo).toEqual({ name: "acme/app", allowed: true, readable: true });
+      expect(r.hints.join("\n")).not.toContain("`allowed` only means");
+      const lines = (await readFile(dump, "utf8")).split("\n").filter(Boolean).slice(before);
+      expect(lines).toHaveLength(1);
+      const { argv, env } = JSON.parse(lines[0]!) as { argv: string[]; env: Record<string, string> };
+      expect(argv).toEqual(["ls-remote", "--exit-code", "--", "https://github.com/acme/app.git", "HEAD"]);
+      expect(JSON.stringify(argv)).not.toContain("ghp_it");
+      const basic = Buffer.from("x-access-token:ghp_it").toString("base64");
+      expect(Object.values(env)).toContain(`Authorization: Basic ${basic}`);
+      expect(env.GIT_ALLOW_PROTOCOL).toBe("https");
+    });
+
+    it("reports an allowlisted repo the token cannot read, with the fetch error", async () => {
+      const r = await report({ repo: "acme/private", probe: true });
+      expect(r.repo).toEqual({
+        name: "acme/private",
+        allowed: true,
+        readable: false,
+        error:
+          "Could not fetch `acme/private`: the repository or ref does not exist, or this service's token cannot read it.",
+      });
+      expect(r.hints.join("\n")).toContain("`acme/private` is on the allowlist but could not be read.");
+    });
+
+    it("checks the name and the allowlist before probing", async () => {
+      const before = await gitDumpCount();
+      expect((await report({ repo: "other/app", probe: true })).repo).toEqual({ name: "other/app", allowed: false });
+      expect((await report({ repo: "https://x/y", probe: true })).repo).toHaveProperty("error");
+      const none = await report({ probe: true });
+      expect(none.repo).toBeUndefined();
+      expect(none.hints.join("\n")).toContain("`probe` needs a `repo`");
+      expect(await gitDumpCount()).toBe(before);
+    });
   });
 
   it("check_setup rejects repoPath", async () => {

@@ -39,7 +39,7 @@ function serviceDesign(repo: string, intent?: string) {
     [
       `Design a Renovate config for the repository ${repo}.`,
       "",
-      `1. Call check_setup with repo "${repo}" first to surface any setup problems.`,
+      `1. Call check_setup with repo "${repo}" and probe: true first to surface any setup problems.`,
       `2. Call read_config with repo "${repo}" to see the current config, if any.`,
       intent
         ? `3. Call suggest_presets with query "${intent}" to get ranked presets and, if coverage is weak, an unvalidated draft config skeleton.`
@@ -59,7 +59,7 @@ function serviceDebug(repo: string, depName?: string) {
     [
       `Debug packageRules behavior for the repository ${repo}${depName ? ` and dependency "${depName}"` : ""}.`,
       "",
-      `1. Call check_setup with repo "${repo}" first to surface any setup problems.`,
+      `1. Call check_setup with repo "${repo}" and probe: true first to surface any setup problems.`,
       `2. Call read_config with repo "${repo}" to load the current config.`,
       depName
         ? `3. Call test_package_rules with repo and depName "${depName}" (plus any other known fields: datasource, manager, currentValue, newValue, newVersion, updateType, …) to see which packageRules match this hypothetical dependency and what each contributes. Treat its \`rendered\` block as a preview and read its missingTemplateVariables before quoting a name.`
@@ -78,7 +78,7 @@ function serviceAuthor(repo: string, description: string) {
     [
       `Author a Renovate customManagers entry for the repository ${repo}: ${description}`,
       "",
-      `1. Call check_setup with repo "${repo}" first to surface any setup problems.`,
+      `1. Call check_setup with repo "${repo}" and probe: true first to surface any setup problems.`,
       '2. Draft a customManagers entry (customType "regex" or "jsonata") matching the description above.',
       "3. Call preview_custom_manager with repo and the draft manager. Iterate on managerFilePatterns/matchStrings until the file/line hits and extracted dep info look right.",
       "4. Call validate_config and lint_config against the full config (existing config plus the new customManagers entry).",
@@ -94,7 +94,7 @@ function serviceOnboard(repo: string, intent?: string) {
     [
       `Onboard the repository ${repo} to Renovate: it has no Renovate config yet.`,
       "",
-      `1. Call check_setup with repo "${repo}" first to surface any setup problems.`,
+      `1. Call check_setup with repo "${repo}" and probe: true first to surface any setup problems.`,
       `2. Call read_config with repo "${repo}". A "${NO_CONFIG_FOUND}" message is the expected outcome. If a config is found, stop and tell the user to use the design-renovate-config prompt instead.`,
       `3. Call dry_run with repo "${repo}" and dryRunMode "extract" to list the managers and package files Renovate detects (no version lookups, so it is fast). Summarize the detected ecosystems for the user.`,
       intent
@@ -113,7 +113,7 @@ function serviceUpgrade(repo: string, fromVersion?: string, toVersion?: string) 
     [
       `The Renovate bot for the repository ${repo} was upgraded${fromVersion ? ` from ${fromVersion}` : ""}${toVersion ? ` to ${toVersion}` : ""}. Check whether the config needs changes and which new features are worth adopting.`,
       "",
-      `1. Call check_setup with repo "${repo}". Note the Renovate version it reports: every check below runs against that version, not necessarily the user's bot.${toVersion ? ` Compare it with ${toVersion}.` : " Ask the user which Renovate version their bot runs now."} If they differ, say so up front.`,
+      `1. Call check_setup with repo "${repo}" and probe: true. Note the Renovate version it reports: every check below runs against that version, not necessarily the user's bot.${toVersion ? ` Compare it with ${toVersion}.` : " Ask the user which Renovate version their bot runs now."} If they differ, say so up front.`,
       `2. Call read_config with repo "${repo}" to load the current config.`,
       "3. Required changes: call migrate_config, lint_config and validate_config on that config. Report the migration diff, the deprecated-key and other lint findings, and any validation errors.",
       `4. Call dry_run with repo "${repo}" and dryRunMode "extract" to list the managers and package files the repo uses.`,

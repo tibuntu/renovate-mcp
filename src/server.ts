@@ -60,7 +60,7 @@ const BASE_INSTRUCTIONS = STDIO_LINES.join("\n");
 const SERVICE_NOTICE =
   "This is a shared, read-only service. Name a repository as `repo` (`owner/repo` on the service's platform, optional `ref`); it is fetched for the call and discarded. The service cannot write files: give the final, validated config to the user to commit.";
 const SERVICE_CHECK_SETUP =
-  "Before the first repo-touching tool call in a session (read_config, resolve_config, dry_run, …), call check_setup with the same `repo`. It reports the service's platform, clone host, allowlist and token state up front (e.g. \"No token is set for github.com: only public repositories can be fetched.\") instead of waiting for a fetch to fail. Skip if the user has already confirmed setup or is doing offline-only work.";
+  "Before the first repo-touching tool call in a session (read_config, resolve_config, dry_run, …), call check_setup with the same `repo` and `probe: true`. It reports the service's platform, clone host, allowlist and token state, and whether the service's token can read the repository, up front (e.g. \"No token is set for github.com: only public repositories can be fetched.\") instead of waiting for a fetch to fail. Skip if the user has already confirmed setup or is doing offline-only work.";
 
 // ponytail: derived from the stdio lines so the two lists cannot drift; the
 // step-17 line is the only one dropped, the check_setup paragraph the only one swapped.
