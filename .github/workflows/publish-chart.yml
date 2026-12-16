@@ -1,0 +1,107 @@
+---
+name: Publish Chart
+
+# Publish the chart to the GitHub Container Registry as an OCI artifact:
+#   helm install ... oci://ghcr.io/tibuntu/charts/renovate-mcp
+#
+# The chart has its own version (chart/Chart.yaml, bumped by hand) and is
+# released independently of the app: every push to main that touches chart/
+# publishes the version it carries, unless the tag chart-v<version> already
+# exists, and then creates that tag. The tag is the "already published" marker.
+# The chart waits for its image: if ghcr.io/<owner>/renovate-mcp:<appVersion>
+# is not published yet, the job ends green without pushing or tagging, and the
+# next run (any push touching chart/, or workflow_dispatch) publishes it.
+#
+# Deliberately a plain git tag, never a GitHub Release, and outside
+# release-please (.release-please-config.json excludes chart/): a chart release
+# must not cut an app release.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "chart/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish-chart:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      packages: write
+    # Two quick pushes to main must not both publish and then race for the tag.
+    concurrency:
+      group: publish-chart
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # git ls-remote --exit-code: 0 = tag exists, 2 = no such tag. Anything
+      # else is a failed lookup and must not be read as "not published".
+      - name: Check whether this chart version is already published
+        id: chart
+        run: |
+          version=$(grep -m1 '^version:' chart/Chart.yaml | awk '{print $2}')
+          tag="chart-v$version"
+          rc=0
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || rc=$?
+          case "$rc" in
+            0) publish=false; echo "Chart $version is already published ($tag exists)." ;;
+            2) publish=true; echo "Publishing chart $version." ;;
+            *) echo "::error::could not look up $tag (git ls-remote exit $rc)"; exit 1 ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      # Not found is a green skip; any other registry error fails the job.
+      - name: Check that the image for appVersion exists
+        id: image
+        if: steps.chart.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          app=$(grep -m1 '^appVersion:' chart/Chart.yaml | awk '{print $2}' | tr -d '"')
+          ref="ghcr.io/${{ github.repository_owner }}/renovate-mcp:$app"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if out=$(docker buildx imagetools inspect "$ref" 2>&1); then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif grep -qiE 'not found|manifest unknown' <<<"$out"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$ref is not published yet; the chart will be published after the image."
+          else
+            echo "::error::could not look up $ref: $out"; exit 1
+          fi
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+        if: steps.chart.outputs.publish == 'true' && steps.image.outputs.exists == 'true'
+        with:
+          version: v4.3.3
+
+      - name: Log in to ghcr.io
+        if: steps.chart.outputs.publish == 'true' && steps.image.outputs.exists == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" |
+            helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Package and push
+        if: steps.chart.outputs.publish == 'true' && steps.image.outputs.exists == 'true'
+        run: |
+          helm package chart --destination dist
+          helm push dist/renovate-mcp-*.tgz \
+            oci://ghcr.io/${{ github.repository_owner }}/charts
+
+      # Tag last: if the push above fails there is no tag, so the next run
+      # publishes again.
+      - name: Tag the published chart version
+        if: steps.chart.outputs.publish == 'true' && steps.image.outputs.exists == 'true'
+        env:
+          TAG: ${{ steps.chart.outputs.tag }}
+        run: |
+          git tag "$TAG"
+          git push origin "$TAG"
