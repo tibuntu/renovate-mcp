@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.2](https://github.com/tibuntu/renovate-mcp/compare/v3.0.1...v3.0.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **publish:** approve re2's install script for npm 12 ([6da4fae](https://github.com/tibuntu/renovate-mcp/commit/6da4fae6c60f1ba81748e27fd0c4f0ccd0b25ed8))
+
 ## [3.0.1](https://github.com/tibuntu/renovate-mcp/compare/v3.0.0...v3.0.1) (2026-12-16)
 
 
