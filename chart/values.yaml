@@ -59,12 +59,29 @@ service:
 ingress:
   enabled: false
   className: ""
+  # A dry run can take up to 15 minutes, so the proxy read timeout must allow
+  # it, e.g. for ingress-nginx:
+  #   nginx.ingress.kubernetes.io/proxy-read-timeout: "900"
   annotations: {}
+  # hosts:
+  #   - host: mcp.example.com
+  #     paths:
+  #       - path: /
+  #         pathType: Prefix
   hosts: []
   tls: []
 
+# Egress-only policy: DNS plus the public internet, minus private, link-local
+# (cloud metadata) and CGNAT ranges.
 networkPolicy:
   enabled: false
+  # Extra egress rules, verbatim. A self-hosted platform on a private address
+  # needs a rule here, e.g.:
+  #   - to:
+  #       - ipBlock:
+  #           cidr: 10.20.0.5/32
+  #     ports:
+  #       - port: 443
   extraEgress: []
 
 podAnnotations: {}
