@@ -142,12 +142,13 @@ const cloneToken = (config: ServiceRuntime["config"]) =>
   selectToken(`${config.cloneBaseUrl}/`, config.platform, process.env, { githubComToken: false }).token;
 
 /** `readable` is absent when the probe could not answer (not allowed, busy, timed out, cancelled, no git). */
-export type ProbeResult = { readable: true } | { readable: false; error: string } | { readable?: undefined; error: string };
+export type ProbeResult = { readable: true; empty?: true } | { readable: false; error: string } | { readable?: undefined; error: string };
 
 /**
- * Whether `fetchRepo` would get `repo`'s default branch, without cloning: one
+ * Whether the service's token can read `repo`, without cloning: one
  * `git ls-remote` for HEAD, behind the same name and allowlist checks, with
- * the same token, environment and fetch slot. Writes nothing.
+ * the same token, environment and fetch slot. Writes nothing. `empty` marks a
+ * readable repository without a commit, which `fetchRepo` still refuses.
  */
 export async function probeRepo(
   service: ServiceRuntime,
@@ -162,13 +163,14 @@ export async function probeRepo(
   if (!release) return { error: busy(service.fetches.max) };
   const token = cloneToken(config);
   try {
-    // --exit-code: a repository without HEAD (empty) exits 2, as its clone would fail.
+    // --exit-code: 2 means the host answered and listed no HEAD, so the repository is readable but empty.
     const result = await run(gitBin(), ["ls-remote", "--exit-code", "--", `${config.cloneBaseUrl}/${repo}.git`, "HEAD"], {
       env: cloneEnv(config.cloneBaseUrl, config.platform, token),
       timeoutMs: PROBE_TIMEOUT_MS,
       signal: options.signal,
     });
     if (result.exitCode === 0) return { readable: true };
+    if (result.exitCode === 2) return { readable: true, empty: true };
     // git's stderr can name hosts and paths: log it, never return it.
     logError(`git ls-remote of ${repo} failed (exit ${result.exitCode})`, createScrubber(token ? [token] : [])(result.stderr));
     return { readable: false, error: notFetched(repo) };

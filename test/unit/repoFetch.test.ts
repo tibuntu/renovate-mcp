@@ -220,10 +220,13 @@ describe("fetchRepo", () => {
       expect(await readdir(testTmp)).toEqual([]);
     });
 
-    it("answers with the fetch error for a missing repo and an empty one", async () => {
-      for (const repo of ["acme/missing", "acme/empty"]) {
-        expect(await probeRepo(rt, repo)).toEqual({ readable: false, error: err(await fetchRepo(rt, { repo })).error });
-      }
+    it("answers with the fetch error for a missing repo", async () => {
+      const repo = "acme/missing";
+      expect(await probeRepo(rt, repo)).toEqual({ readable: false, error: err(await fetchRepo(rt, { repo })).error });
+    });
+
+    it("answers readable and empty for a repo without a commit", async () => {
+      expect(await probeRepo(rt, "acme/empty")).toEqual({ readable: true, empty: true });
     });
 
     it("does not answer, and spawns no git, for a bad name or a repo off the allowlist", async () => {

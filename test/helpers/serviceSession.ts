@@ -172,13 +172,14 @@ if (!process.env.FAKE_GIT_SOURCE || !fs.existsSync(src)) {
   process.exit(128);
 }
 if (probe) {
+  if (fs.readdirSync(src).length === 0) process.exit(2);
   process.stdout.write("0000000000000000000000000000000000000000\\tHEAD\\n");
   process.exit(0);
 }
 fs.cpSync(src, args[args.length - 1], { recursive: true });
 `;
 
-/** Write a fake `git` (node script, chmod 755) into `dir`. `clone`: takes `<owner>/<repo>` from the URL argument (path without `.git`) and copies `$FAKE_GIT_SOURCE/<owner>/<repo>` into the last argument; a missing source directory exits 128. Appends {argv, env: GIT_* only} as a JSON line to FAKE_GIT_DUMP, sleeps FAKE_GIT_SLEEP_MS, exits FAKE_GIT_EXIT when set. `ls-remote`: the same dump, sleep, exit and missing-source handling, then prints a HEAD line and copies nothing. `--version`: prints `git version $FAKE_GIT_VERSION` (default 2.99.0). */
+/** Write a fake `git` (node script, chmod 755) into `dir`. `clone`: takes `<owner>/<repo>` from the URL argument (path without `.git`) and copies `$FAKE_GIT_SOURCE/<owner>/<repo>` into the last argument; a missing source directory exits 128. Appends {argv, env: GIT_* only} as a JSON line to FAKE_GIT_DUMP, sleeps FAKE_GIT_SLEEP_MS, exits FAKE_GIT_EXIT when set. `ls-remote`: the same dump, sleep, exit and missing-source handling, then prints a HEAD line and copies nothing; an empty source directory exits 2 (no HEAD). `--version`: prints `git version $FAKE_GIT_VERSION` (default 2.99.0). */
 export async function makeFakeGit(dir: string): Promise<string> {
   const file = path.join(dir, "git");
   await writeFile(file, `#!${process.execPath}\n${FAKE_GIT}`);

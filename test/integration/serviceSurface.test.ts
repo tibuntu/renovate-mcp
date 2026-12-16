@@ -114,6 +114,7 @@ describe("service surface", () => {
 
     it("reports a readable repo from one ls-remote, with the token in the environment only", async () => {
       await mkdir(path.join(root, "src/acme/app"), { recursive: true });
+      await writeFile(path.join(root, "src/acme/app/renovate.json"), "{}");
       const before = await gitDumpCount();
       const r = await report({ repo: "acme/app", probe: true });
       expect(r.repo).toEqual({ name: "acme/app", allowed: true, readable: true });
@@ -138,6 +139,13 @@ describe("service surface", () => {
           "Could not fetch `acme/private`: the repository or ref does not exist, or this service's token cannot read it.",
       });
       expect(r.hints.join("\n")).toContain("`acme/private` is on the allowlist but could not be read.");
+    });
+
+    it("reports a readable repo without commits as empty", async () => {
+      await mkdir(path.join(root, "src/acme/blank"), { recursive: true });
+      const r = await report({ repo: "acme/blank", probe: true });
+      expect(r.repo).toEqual({ name: "acme/blank", allowed: true, readable: true, empty: true });
+      expect(r.hints.join("\n")).toContain("`acme/blank` is readable but has no commits");
     });
 
     it("checks the name and the allowlist before probing", async () => {
