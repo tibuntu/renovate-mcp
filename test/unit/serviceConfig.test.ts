@@ -21,8 +21,111 @@ describe("serviceConfig", () => {
         maxConcurrentFetches: 4,
         platform: "github",
         cloneBaseUrl: "https://github.com",
+        apiBaseUrl: "https://api.github.com",
       },
     });
+  });
+
+  describe("write access", () => {
+    const write = { ...base, RENOVATE_MCP_WRITE_TOKEN: "wr1te" };
+    const config = (env: Record<string, string | undefined>) => {
+      const res = loadServiceConfig(env);
+      if (!res.ok) throw new Error(res.error);
+      return res.config;
+    };
+
+    it("is absent without the write token, whatever else is set", () => {
+      expect(config({ ...base, RENOVATE_MCP_GIT_AUTHOR: "not an ident", GITHUB_TOKEN: "r" }).write).toBeUndefined();
+      expect(config({ ...base, RENOVATE_MCP_WRITE_TOKEN: "  " }).write).toBeUndefined();
+    });
+
+    it("carries the token and a default author", () => {
+      expect(config({ ...write, GITHUB_TOKEN: "read" }).write).toEqual({
+        token: "wr1te",
+        author: { name: "renovate-mcp", email: "renovate-mcp@noreply.invalid" },
+      });
+    });
+
+    it("parses RENOVATE_MCP_GIT_AUTHOR", () => {
+      expect(config({ ...write, RENOVATE_MCP_GIT_AUTHOR: " Renovate Config Bot <bot@acme.example> " }).write?.author).toEqual({
+        name: "Renovate Config Bot",
+        email: "bot@acme.example",
+      });
+    });
+
+    it.each(["bot@acme.example", "Bot <not-an-email>", "Bot <a@b> trailing", "<a@b>", "B<o>t <a@b>", ". <a@b.c>"])(
+      "refuses the author %j",
+      (author) => {
+        const res = loadServiceConfig({ ...write, RENOVATE_MCP_GIT_AUTHOR: author });
+        expect(res).toEqual({ ok: false, error: "RENOVATE_MCP_GIT_AUTHOR must look like `Name <email@example.com>`." });
+      },
+    );
+
+    it.each([
+      "RENOVATE_MCP_AUTH_TOKEN",
+      "RENOVATE_TOKEN",
+      "GITHUB_TOKEN",
+      "GITLAB_TOKEN",
+      "GITEA_TOKEN",
+      "FORGEJO_TOKEN",
+      "BITBUCKET_TOKEN",
+      "GITHUB_COM_TOKEN",
+      "RENOVATE_GITHUB_COM_TOKEN",
+      "GH_TOKEN",
+    ])("refuses a write token that is also %s, without echoing it", (name) => {
+      const res = loadServiceConfig({ ...base, [name]: "sh4red", RENOVATE_MCP_WRITE_TOKEN: " sh4red " });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toContain(`The value of RENOVATE_MCP_WRITE_TOKEN is also set in ${name}`);
+        expect(res.error).not.toContain("sh4red");
+      }
+    });
+
+    it("refuses a write token that a host-token entry also holds", () => {
+      const res = loadServiceConfig({
+        ...write,
+        ACME_TOKEN: "wr1te",
+        RENOVATE_MCP_HOST_TOKENS: '[{"matchHost":"git.acme.example","hostType":"gitlab","tokenEnv":"ACME_TOKEN"}]',
+      });
+      expect(res).toMatchObject({ ok: false, error: expect.stringContaining("also set in ACME_TOKEN") });
+    });
+
+    it("refuses a write token embedded in another variable, such as inline host rules", () => {
+      const token = "glpat-0123456789abcdefghij";
+      const res = loadServiceConfig({
+        ...base,
+        RENOVATE_MCP_WRITE_TOKEN: token,
+        RENOVATE_HOST_RULES: JSON.stringify([{ matchHost: "gitlab.com", token }]),
+      });
+      expect(res).toMatchObject({ ok: false, error: expect.stringContaining("also set in RENOVATE_HOST_RULES") });
+      // A short value only counts when it is the whole value.
+      expect(loadServiceConfig({ ...base, RENOVATE_MCP_WRITE_TOKEN: "ab", PATH: "/usr/lab/bin" }).ok).toBe(true);
+    });
+
+    it("refuses a host-token entry that names the write token, set or not", () => {
+      const entry = '[{"matchHost":"github.com","hostType":"github","tokenEnv":"RENOVATE_MCP_WRITE_TOKEN"}]';
+      for (const env of [write, base]) {
+        const res = loadServiceConfig({ ...env, RENOVATE_MCP_HOST_TOKENS: entry });
+        expect(res).toMatchObject({ ok: false, error: expect.stringContaining("must not name RENOVATE_MCP_WRITE_TOKEN") });
+      }
+    });
+  });
+
+  it.each([
+    ["github", undefined, "https://api.github.com"],
+    ["github", "https://ghe.example.com/api/v3/", "https://ghe.example.com/api/v3"],
+    ["gitlab", undefined, "https://gitlab.com/api/v4"],
+    ["gitlab", "https://gitlab.example.com/api/v4", "https://gitlab.example.com/api/v4"],
+    ["forgejo", undefined, "https://code.forgejo.org/api/v1"],
+    // Renovate accepts the bare host for Gitea and Forgejo and appends the API path itself.
+    ["forgejo", "https://forge.example.com/", "https://forge.example.com/api/v1"],
+    ["gitea", "https://git.example.com/gitea/api/v1/", "https://git.example.com/gitea/api/v1"],
+    // Credentials, a query and a fragment never reach a request or an error message.
+    ["gitlab", "https://user:pw@gitlab.example.com/api/v4/?x=1#y", "https://gitlab.example.com/api/v4"],
+    ["bitbucket", undefined, "https://api.bitbucket.org"],
+  ])("apiBaseUrl for %s at %s is %s", (platform, endpoint, want) => {
+    const res = loadServiceConfig({ ...base, RENOVATE_PLATFORM: platform, RENOVATE_ENDPOINT: endpoint });
+    expect(res).toMatchObject({ ok: true, config: { apiBaseUrl: want } });
   });
 
   it.each([

@@ -1,6 +1,6 @@
 import JSON5 from "json5";
 import { validateEndpoint } from "./endpointValidator.js";
-import { selectToken, type Credential } from "./hostTokens.js";
+import { PUBLIC_API_BASE, selectToken, type Credential } from "./hostTokens.js";
 import {
   classifyExternalSource,
   type FetchPlatform,
@@ -26,13 +26,7 @@ export type FetchResult =
   | { ok: false; reason: string };
 
 const DEFAULT_TIMEOUT_MS = 10_000;
-const DEFAULT_API_BASE: Record<FetchPlatform, string> = {
-  github: "https://api.github.com",
-  gitlab: "https://gitlab.com/api/v4",
-  gitea: "https://gitea.com/api/v1",
-  forgejo: "https://code.forgejo.org/api/v1",
-  bitbucket: "https://api.bitbucket.org",
-};
+const DEFAULT_API_BASE: Record<FetchPlatform, string> = PUBLIC_API_BASE;
 const MAX_PRESET_BYTES = 1_000_000;
 const MAX_AUTH_BODY_BYTES = 8_192;
 
@@ -270,7 +264,7 @@ async function fetchBitbucket(
  * auth under the `x-token-auth` pseudo-user, Atlassian API tokens (`ATAT…`)
  * under `x-bitbucket-api-token-auth`.
  */
-function bitbucketBasicAuth(token: string): string {
+export function bitbucketBasicAuth(token: string): string {
   const user = token.startsWith("ATAT") ? "x-bitbucket-api-token-auth" : "x-token-auth";
   return `Basic ${Buffer.from(`${user}:${token}`).toString("base64")}`;
 }
@@ -419,7 +413,7 @@ const AUTH_BODY_MAX = 500;
  * and `text` holds the truncated prefix — the preset path treats `overflow`
  * as a failure, the auth-snippet path keeps the prefix.
  */
-async function readBody(res: Response, max: number): Promise<{ text: string; overflow: boolean }> {
+export async function readBody(res: Response, max: number): Promise<{ text: string; overflow: boolean }> {
   if (!res.body) return { text: "", overflow: false };
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -443,7 +437,7 @@ async function readBody(res: Response, max: number): Promise<{ text: string; ove
 }
 
 /** Release a body we will not read so undici can close or reuse the connection. */
-async function discardBody(res: Response): Promise<void> {
+export async function discardBody(res: Response): Promise<void> {
   try {
     await res.body?.cancel();
   } catch {
@@ -480,7 +474,7 @@ function formatCredential(credential: Credential, url: string): string {
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
-function isRedirectResponse(res: Response): boolean {
+export function isRedirectResponse(res: Response): boolean {
   return res.type === "opaqueredirect" || REDIRECT_STATUSES.has(res.status);
 }
 

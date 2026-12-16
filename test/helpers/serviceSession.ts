@@ -156,11 +156,46 @@ if (args.includes("--version")) {
   process.stdout.write("git version " + (process.env.FAKE_GIT_VERSION || "2.99.0") + "\\n");
   process.exit(0);
 }
-const probe = args.includes("ls-remote");
-if (!probe && !args.includes("clone")) process.exit(0);
+// write_config asks for its own branch; every other ls-remote is the fetch probe.
+const ownBranch = args[0] === "ls-remote" && args.some((a) => a.startsWith("refs/heads/renovate-mcp/"));
+const probe = args.includes("ls-remote") && !ownBranch;
+const local = ownBranch
+  ? "ls-remote"
+  : ["symbolic-ref", "ls-files", "add", "cat-file", "diff", "commit", "rev-parse", "fetch", "push"].find((c) => args[0] === c);
+if (!probe && !local && !args.includes("clone")) process.exit(0);
 const env = {};
 for (const [k, v] of Object.entries(process.env)) if (k.startsWith("GIT_")) env[k] = v;
-if (process.env.FAKE_GIT_DUMP) fs.appendFileSync(process.env.FAKE_GIT_DUMP, JSON.stringify({ argv: args, env }) + "\\n");
+const leaked = ["RENOVATE_MCP_WRITE_TOKEN", "RENOVATE_MCP_AUTH_TOKEN"].filter((k) => k in process.env);
+if (process.env.FAKE_GIT_DUMP) fs.appendFileSync(process.env.FAKE_GIT_DUMP, JSON.stringify({ argv: args, env, leaked }) + "\\n");
+if (local) {
+  let control = {};
+  try {
+    control = JSON.parse(fs.readFileSync(process.env.FAKE_GIT_CONTROL, "utf8"));
+  } catch {}
+  if (local === "symbolic-ref") {
+    if (control.branch === null) process.exit(1);
+    process.stdout.write((control.branch || "main") + "\\n");
+  }
+  if (local === "ls-files") process.stdout.write(control.lsFiles || "");
+  const remote = control.remoteBranch;
+  const commitObject = (c) =>
+    "tree " + (c.tree || "1".repeat(40)) + "\\nparent " + (c.parent || "2".repeat(40)) +
+    "\\nauthor A <a@example.com> 1 +0000\\ncommitter C <" + (c.committer || "renovate-mcp@noreply.invalid") + "> 1 +0000\\n\\nsubject\\n";
+  if (local === "ls-remote") {
+    if (!remote) process.exit(2);
+    process.stdout.write("b".repeat(40) + "\\t" + args[args.length - 1] + "\\n");
+  }
+  if (local === "fetch") process.exit(control.fetchExit ?? 0);
+  if (local === "cat-file" && args[1] === "blob") process.stdout.write(fs.readFileSync(args[2].slice(1)));
+  if (local === "cat-file" && args[1] === "commit") process.stdout.write(commitObject(args[2] === "b".repeat(40) ? remote || {} : {}));
+  if (local === "diff") process.exit(control.diffExit ?? 1);
+  if (local === "rev-parse") process.stdout.write((args.includes("FETCH_HEAD") ? "b" : "a").repeat(40) + "\\n");
+  if (local === "push") {
+    process.stderr.write("remote: push output naming /srv/git/secret-path\\n");
+    process.exit(control.pushExit ?? 0);
+  }
+  process.exit(0);
+}
 const sleepMs = Number(process.env.FAKE_GIT_SLEEP_MS || 0);
 if (sleepMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, sleepMs);
 if (process.env.FAKE_GIT_EXIT) process.exit(Number(process.env.FAKE_GIT_EXIT));
@@ -179,7 +214,7 @@ if (probe) {
 fs.cpSync(src, args[args.length - 1], { recursive: true });
 `;
 
-/** Write a fake `git` (node script, chmod 755) into `dir`. `clone`: takes `<owner>/<repo>` from the URL argument (path without `.git`) and copies `$FAKE_GIT_SOURCE/<owner>/<repo>` into the last argument; a missing source directory exits 128. Appends {argv, env: GIT_* only} as a JSON line to FAKE_GIT_DUMP, sleeps FAKE_GIT_SLEEP_MS, exits FAKE_GIT_EXIT when set. `ls-remote`: the same dump, sleep, exit and missing-source handling, then prints a HEAD line and copies nothing; an empty source directory exits 2 (no HEAD). `--version`: prints `git version $FAKE_GIT_VERSION` (default 2.99.0). */
+/** Write a fake `git` (node script, chmod 755) into `dir`. `clone`: takes `<owner>/<repo>` from the URL argument (path without `.git`) and copies `$FAKE_GIT_SOURCE/<owner>/<repo>` into the last argument; a missing source directory exits 128. Appends {argv, env: GIT_* only} as a JSON line to FAKE_GIT_DUMP, sleeps FAKE_GIT_SLEEP_MS, exits FAKE_GIT_EXIT when set. `ls-remote`: the same dump, sleep, exit and missing-source handling, then prints a HEAD line and copies nothing; an empty source directory exits 2 (no HEAD). `--version`: prints `git version $FAKE_GIT_VERSION` (default 2.99.0). The commands `write_config` runs in the clone (`symbolic-ref`, `ls-files`, `add`, `cat-file blob` (prints the worktree file), `cat-file commit`, `diff`, `commit`, `rev-parse` (HEAD is 40 `a`, FETCH_HEAD 40 `b`), `ls-remote` of a `refs/heads/renovate-mcp/…` ref, `fetch`, `push`) are dumped too, with `leaked` naming service secrets found in the environment, and answer from the JSON file `$FAKE_GIT_CONTROL` when it exists: `branch` (default `main`, `null` = detached HEAD), `lsFiles` (stdout of `ls-files`), `diffExit` (default 1 = the file changed), `pushExit` (default 0), `fetchExit` (default 0), `remoteBranch` (absent = the service's branch does not exist yet, so that `ls-remote` exits 2; an object = it exists, with optional `tree`, `parent`, `committer` (an email) of its tip; the local commit has tree 40 `1`, parent 40 `2` and the default author's email). */
 export async function makeFakeGit(dir: string): Promise<string> {
   const file = path.join(dir, "git");
   await writeFile(file, `#!${process.execPath}\n${FAKE_GIT}`);

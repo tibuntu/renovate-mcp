@@ -10,7 +10,7 @@ import { logError } from "./lib/log.js";
 import { formatMissingBinaryError, gitBin, installExitHooks, run } from "./lib/renovateCli.js";
 import { gitVersionError } from "./lib/repoFetch.js";
 import type { ServerMode } from "./lib/serverMode.js";
-import { createLimiter, loadServiceConfig, type ServiceConfig } from "./lib/serviceConfig.js";
+import { createLimiter, loadServiceConfig, WRITE_TOKEN_ENV, type ServiceConfig } from "./lib/serviceConfig.js";
 import { checkSetup } from "./lib/setupCheck.js";
 
 export const SERVICE_BODY_MAX_BYTES = 2 * REPORT_JSON_MAX_BYTES + 1_048_576; // dry_run_diff carries two reports
@@ -74,6 +74,8 @@ export async function serve(): Promise<void> {
     return;
   }
   const { config } = loaded;
+  // The write token now lives in `config.write` only: no worker thread and no child inherits it.
+  delete process.env[WRITE_TOKEN_ENV];
 
   const setup = await checkSetup();
   for (const status of [setup.renovate, setup.renovateConfigValidator]) {

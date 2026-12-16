@@ -1,6 +1,17 @@
 import { minimatch } from "minimatch";
 import { HOSTED_PLATFORMS, type HostedPlatform } from "./gitRemote.js";
-import { PUBLIC_HOST, parseHostTokens } from "./hostTokens.js";
+import { PUBLIC_API_BASE, PUBLIC_HOST, parseHostTokens } from "./hostTokens.js";
+
+/** The variable holding the write-scoped token. Never a read token: see `writeAccess`. */
+export const WRITE_TOKEN_ENV = "RENOVATE_MCP_WRITE_TOKEN";
+export const GIT_AUTHOR_ENV = "RENOVATE_MCP_GIT_AUTHOR";
+const DEFAULT_GIT_AUTHOR = { name: "renovate-mcp", email: "renovate-mcp@noreply.invalid" };
+
+/** Present only when `RENOVATE_MCP_WRITE_TOKEN` is set. `src/lib/repoPublish.ts` is the only reader of `token`. */
+export interface WriteAccess {
+  token: string;
+  author: { name: string; email: string }; // RENOVATE_MCP_GIT_AUTHOR, `Name <email>`
+}
 
 export interface ServiceConfig {
   port: number; // RENOVATE_MCP_PORT, default 8080, 0..65535 (0 = OS picks; tests)
@@ -12,6 +23,8 @@ export interface ServiceConfig {
   maxConcurrentFetches: number; // default 4, positive integer
   platform: HostedPlatform; // RENOVATE_PLATFORM, one of HOSTED_PLATFORMS
   cloneBaseUrl: string; // https origin (+ path prefix), no trailing slash
+  apiBaseUrl: string; // https API base of the home platform, no trailing slash
+  write?: WriteAccess; // absent = read-only service, write_config not registered
 }
 
 type Env = Record<string, string | undefined>;
@@ -86,6 +99,9 @@ export function loadServiceConfig(
     return { ok: false, error: "RENOVATE_ENDPOINT must be an https:// URL." };
   }
 
+  const write = writeAccess(env, tokens.entries.map((e) => e.tokenEnv));
+  if (!write.ok) return write;
+
   const config: ServiceConfig = {
     port: port.value,
     allowedRepos: repos.value ?? [],
@@ -93,11 +109,45 @@ export function loadServiceConfig(
     maxConcurrentFetches: fetches.value,
     platform: platform as HostedPlatform,
     cloneBaseUrl: clone,
+    apiBaseUrl: apiBaseUrl(platform as HostedPlatform, endpoint),
   };
+  if (write.value) config.write = write.value;
   if (authToken) config.authToken = authToken;
   if (hosts.value) config.allowedHosts = hosts.value;
   if (origins.value) config.allowedOrigins = origins.value;
   return { ok: true, config };
+}
+
+/**
+ * The optional write-scoped credential. A read-only deployment holds nothing
+ * that can push, so the token is its own variable and is refused when it is
+ * also what a read path would send: a read token must never double as the
+ * write token. Errors name variables, never values.
+ */
+function writeAccess(env: Env, hostTokenVars: string[]): Result<WriteAccess | undefined> {
+  const token = env[WRITE_TOKEN_ENV]?.trim() || undefined;
+  if (hostTokenVars.includes(WRITE_TOKEN_ENV)) {
+    return { ok: false, error: `RENOVATE_MCP_HOST_TOKENS must not name ${WRITE_TOKEN_ENV}: the write token is never used to read.` };
+  }
+  if (!token) return { ok: true, value: undefined };
+  // Every other variable, not a list of known ones: children inherit the whole environment, so the
+  // token under any name (GH_TOKEN, inside RENOVATE_HOST_RULES) would reach a read path.
+  // Contained counts too (a JSON variable), but only for a token long enough not to match by accident.
+  const holds = (value: string) => value.trim() === token || (token.length >= 16 && value.includes(token));
+  const same = Object.keys(env).find((name) => name !== WRITE_TOKEN_ENV && holds(env[name] ?? ""));
+  if (same) {
+    return {
+      ok: false,
+      error: `The value of ${WRITE_TOKEN_ENV} is also set in ${same}. Use a separate token: one that reads or authenticates callers must not be able to push.`,
+    };
+  }
+  const raw = env[GIT_AUTHOR_ENV]?.trim();
+  if (!raw) return { ok: true, value: { token, author: DEFAULT_GIT_AUTHOR } };
+  // git refuses `<`, `>` and newlines in an ident; the email is not checked further.
+  const m = /^([^<>\n]+?)\s*<([^<>\s]+@[^<>\s]+)>$/.exec(raw);
+  // git drops punctuation around a name and refuses one with nothing left.
+  if (!m || !/[\p{L}\p{N}]/u.test(m[1]!)) return { ok: false, error: `${GIT_AUTHOR_ENV} must look like \`Name <email@example.com>\`.` };
+  return { ok: true, value: { token, author: { name: m[1]!, email: m[2]! } } };
 }
 
 /** Empty list allows nothing; `["**"]` allows everything. Negation and comments are literal, not special. */
@@ -121,6 +171,20 @@ export function cloneBaseUrl(platform: HostedPlatform, endpoint?: string): strin
   if (url.hostname === `api.${pub}`) return `https://${pub}`;
   const prefix = url.pathname.replace(/\/+$/, "").replace(/\/api\/v\d+$/, "").replace(/\/+$/, "");
   return `https://${url.host}${prefix}`;
+}
+
+/**
+ * https API base of the home platform, no trailing slash, rebuilt from the
+ * parsed endpoint so credentials, a query or a fragment in `RENOVATE_ENDPOINT`
+ * never reach a request or an error message. Gitea and Forgejo get `/api/v1`
+ * appended when the endpoint is the bare host, as Renovate does.
+ */
+export function apiBaseUrl(platform: HostedPlatform, endpoint?: string): string {
+  if (!endpoint) return PUBLIC_API_BASE[platform];
+  const url = new URL(endpoint); // parsed and held to https by cloneBaseUrl before this runs
+  let pathname = url.pathname.replace(/\/+$/, "");
+  if (platform === "gitea" || platform === "forgejo") pathname = `${pathname.replace(/\/api\/v1$/, "")}/api/v1`;
+  return `https://${url.host}${pathname}`;
 }
 
 export interface Limiter {

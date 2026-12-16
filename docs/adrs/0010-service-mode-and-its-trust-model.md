@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-15
 
-**Status:** Accepted
+**Status:** Accepted. Amended by [ADR-0012](0012-service-mode-pull-requests.md): with a separate write token, `write_config` is registered in service mode and opens pull requests.
 
 ## Context
 

@@ -54,7 +54,7 @@ function collectDescriptions(node: unknown, at: string, out: Map<string, string>
   }
 }
 
-function forbiddenWords(text: string): string[] {
+function forbiddenIn(text: string): string[] {
   return FORBIDDEN_IN_DESCRIPTIONS.filter((w) => new RegExp(`\\b${w}\\b`).test(text));
 }
 
@@ -73,6 +73,8 @@ let root: string;
 let serviceTmp: string;
 let pidFile: string;
 let s: ServiceSession;
+// The same service with a write token: write_config is listed and held to the same contract.
+let w: ServiceSession;
 
 async function call(name: string, args: Record<string, unknown>): Promise<Result> {
   const r = await s.request<Result>("tools/call", { name, arguments: args });
@@ -108,24 +110,34 @@ beforeAll(async () => {
   await writeFile(fake, `#!${process.execPath}\n${FAKE_RENOVATE}`);
   await chmod(fake, 0o755);
   pidFile = path.join(root, "renovate.pid");
-  s = await startService({
+  const env = {
     TMPDIR: serviceTmp,
     RENOVATE_MCP_GIT_BIN: await makeFakeGit(root),
     FAKE_GIT_SOURCE: src,
     RENOVATE_BIN: fake,
     FAKE_RENOVATE_PID: pidFile,
-  });
+  };
+  s = await startService(env);
+  w = await startService({ ...env, RENOVATE_MCP_WRITE_TOKEN: "guard-write-token" });
 });
 
 afterAll(async () => {
   await s?.close();
+  await w?.close();
   await rm(root, { recursive: true, force: true });
 });
 
-describe("service-mode contract guard", () => {
+describe.each([
+  ["read-only", false],
+  ["with a write token", true],
+])("service-mode contract guard (%s)", (_label, canWrite) => {
   let tools: Tool[];
+  let session: ServiceSession;
+  // write_config may be named once the service offers it; the removed inputs stay forbidden.
+  const forbiddenWords = (text: string) => forbiddenIn(text).filter((word) => !(canWrite && word === "write_config"));
   beforeAll(async () => {
-    tools = (await s.request<{ tools: Tool[] }>("tools/list")).result!.tools;
+    session = canWrite ? w : s;
+    tools = (await session.request<{ tools: Tool[] }>("tools/list")).result!.tools;
   });
 
   it("finds property names at any depth", () => {
@@ -139,7 +151,8 @@ describe("service-mode contract guard", () => {
   });
 
   it("no service-mode schema has a forbidden input", () => {
-    expect(tools.map((t) => t.name)).not.toContain("write_config");
+    // Listed only when the service holds a write token (ADR-0012).
+    expect(tools.map((t) => t.name).includes("write_config")).toBe(canWrite);
     const hits = tools.flatMap((t) =>
       propertyNames(t.inputSchema)
         .filter((p) => FORBIDDEN.includes(p) || FORBIDDEN_PER_TOOL[t.name]?.includes(p))
@@ -176,7 +189,7 @@ describe("service-mode contract guard", () => {
         }
       }
     }
-    const prompts = (await s.request<{ prompts: Prompt[] }>("prompts/list")).result!.prompts;
+    const prompts = (await session.request<{ prompts: Prompt[] }>("prompts/list")).result!.prompts;
     for (const p of prompts) {
       for (const w of forbiddenWords(p.description ?? "")) hits.push(`prompt ${p.name} description: ${w}`);
       for (const a of p.arguments ?? []) {

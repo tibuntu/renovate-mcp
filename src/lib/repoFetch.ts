@@ -75,7 +75,8 @@ const TOKEN_USER: Record<HostedPlatform, string> = {
 // The operator's private-CA settings are the only inherited GIT_* that reach the clone.
 const KEPT_GIT_ENV = new Set(["GIT_SSL_CAINFO", "GIT_SSL_CAPATH"]);
 
-function cloneEnv(baseUrl: string, platform: HostedPlatform, token: string | undefined): NodeJS.ProcessEnv {
+/** The hardened git environment of every service-mode git call; `token` (when given) travels as an env-only header scoped to `baseUrl`. */
+export function gitEnv(baseUrl: string, platform: HostedPlatform, token: string | undefined): NodeJS.ProcessEnv {
   // Drop every inherited GIT_* (GIT_DIR, GIT_SSH_COMMAND, GIT_CONFIG_PARAMETERS, …) except the
   // operator's CA settings. GIT_SSL_NO_VERIFY is dropped with the rest, so verification cannot be
   // switched off from the environment.
@@ -138,7 +139,8 @@ const busy = (max: number) => `Service is busy: ${max} repository fetches are al
 const notFetched = (repo: string, ref?: string) =>
   `Could not fetch \`${repo}\`${ref === undefined ? "" : ` at \`${ref}\``}: the repository or ref does not exist, or this service's token cannot read it.`;
 
-const cloneToken = (config: ServiceRuntime["config"]) =>
+/** The read token for the clone host: the only token that fetches. */
+export const cloneToken = (config: ServiceRuntime["config"]) =>
   selectToken(`${config.cloneBaseUrl}/`, config.platform, process.env, { githubComToken: false }).token;
 
 /** `readable` is absent when the probe could not answer (not allowed, busy, timed out, cancelled, no git). */
@@ -165,7 +167,7 @@ export async function probeRepo(
   try {
     // --exit-code: 2 means the host answered and listed no HEAD, so the repository is readable but empty.
     const result = await run(gitBin(), ["ls-remote", "--exit-code", "--", `${config.cloneBaseUrl}/${repo}.git`, "HEAD"], {
-      env: cloneEnv(config.cloneBaseUrl, config.platform, token),
+      env: gitEnv(config.cloneBaseUrl, config.platform, token),
       timeoutMs: PROBE_TIMEOUT_MS,
       signal: options.signal,
     });
@@ -232,7 +234,7 @@ export async function fetchRepo(
     let result;
     try {
       result = await run(gitBin(), args, {
-        env: cloneEnv(config.cloneBaseUrl, config.platform, token),
+        env: gitEnv(config.cloneBaseUrl, config.platform, token),
         cwd: parent,
         timeoutMs: FETCH_TIMEOUT_MS,
         signal: options.signal,

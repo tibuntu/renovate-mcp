@@ -25,3 +25,14 @@ export function logError(message: string, reason?: unknown): void {
 export function logToolCall(tool: string, repo: string | undefined, ms: number, outcome: "ok" | "error" | "threw"): void {
   process.stderr.write(`${PREFIX} tool=${tool} repo=${repo ?? "-"} ms=${ms} outcome=${outcome}\n`);
 }
+
+/** Service mode: one line per pull request `write_config` opened or updated. Pass only validated or server-generated values. */
+export function logPullRequest(
+  action: "opened" | "updated",
+  repo: string,
+  branch: string,
+  commit: string,
+  url: string | undefined,
+): void {
+  process.stderr.write(`${PREFIX} pull_request action=${action} repo=${repo} branch=${branch} commit=${commit} url=${url ?? "-"}\n`);
+}

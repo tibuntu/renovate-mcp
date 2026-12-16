@@ -221,7 +221,8 @@ describe("OFFLINE_TOOLS drift guard", () => {
       .filter((f) => f.endsWith(".ts"))
       .flatMap((f) => {
         const src = readFileSync(path.join(toolsDir, f), "utf8");
-        return [...src.matchAll(/registerTool\(\s*"([a-z_]+)"/g)].map((m) => m[1]!);
+        // A Set: write_config has one registration per mode in its file.
+        return [...new Set([...src.matchAll(/registerTool\(\s*"([a-z_]+)"/g)].map((m) => m[1]!))];
       })
       .sort();
 
