@@ -1,5 +1,43 @@
 # Changelog
 
+## [3.0.0](https://github.com/tibuntu/renovate-mcp/compare/v2.3.1...v3.0.0) (2026-12-16)
+
+
+### Features
+
+* **chart:** extraVolumes and extraVolumeMounts for a private CA ([2bdcf5f](https://github.com/tibuntu/renovate-mcp/commit/2bdcf5ffb2ac73e025402d0b2f78e167f3f0fd35))
+* **chart:** Helm chart for the renovate-mcp service ([0595dc7](https://github.com/tibuntu/renovate-mcp/commit/0595dc7e69807bfbd82e070f59f18d9cbb8628d2))
+* **chart:** optional Ingress and egress NetworkPolicy ([1d4274e](https://github.com/tibuntu/renovate-mcp/commit/1d4274ee9b1f0f1288e0b6e607f8e8b580257d64))
+* **image:** container image for the renovate-mcp service ([c5c5480](https://github.com/tibuntu/renovate-mcp/commit/c5c54804f4378e8871adcc2a399288188ef91c98))
+* **service:** fetch allowlisted repositories as hardened shallow clones ([76aa1c2](https://github.com/tibuntu/renovate-mcp/commit/76aa1c28d957815c26ddb1d342989109c18c541c))
+* **service:** inline-only config and report inputs in service mode ([31be55a](https://github.com/tibuntu/renovate-mcp/commit/31be55a2553c6dd79ddbab270bea5a6168c3de08))
+* **service:** local-only, concurrency-capped dry_run in service mode ([c12fbf8](https://github.com/tibuntu/renovate-mcp/commit/c12fbf88c43468b66040b388624e858c508c6fdd))
+* **service:** mode-aware input helpers for tools ([2a252b4](https://github.com/tibuntu/renovate-mcp/commit/2a252b4e8aa3d81c266c4bf4bc367700154086ae))
+* **service:** parse and validate the service environment contract ([b769b6c](https://github.com/tibuntu/renovate-mcp/commit/b769b6ceab9e7326d791e2c308dfb8e38ddb8fbe))
+* **service:** repository tools take repo and ref in service mode ([3a59935](https://github.com/tibuntu/renovate-mcp/commit/3a59935dff122b0ff12b6d422dcb8c49c6be437c))
+* **service:** serve MCP over HTTP with renovate-mcp serve ([7e512b8](https://github.com/tibuntu/renovate-mcp/commit/7e512b83555054ea3e8ad4af5fc5be43ef32f811))
+* **service:** service-mode check_setup, instructions and prompts ([e5eb9b1](https://github.com/tibuntu/renovate-mcp/commit/e5eb9b1cf32a848103b0a17220b1293c99f0bca6))
+
+
+### Bug Fixes
+
+* **chart:** guard chart publishing to main and reject non-https endpoints ([a199450](https://github.com/tibuntu/renovate-mcp/commit/a1994506a973961e56e68bd582121d38d5a16a5a))
+* **deps:** update dependency modelcontextprotocol/registry to v1.8.33 ([cf03593](https://github.com/tibuntu/renovate-mcp/commit/cf03593115f303719eaee6fe322a4450124c6571))
+* **dry_run:** say that full stops at lookup on the local platform ([cfc2d2e](https://github.com/tibuntu/renovate-mcp/commit/cfc2d2e6e1ddd102793dcc49e969a0e2b5dac4b9))
+* **image:** install the locked dependencies and run under tini ([df50e7d](https://github.com/tibuntu/renovate-mcp/commit/df50e7d539b28df88d225d654370c211c0e1b087))
+* **image:** never move a floating tag backwards ([39f5637](https://github.com/tibuntu/renovate-mcp/commit/39f5637124fe48c94f59813d11e82455381ff9a9))
+* **service:** anchor server-path scrubbing on both sides ([a53ce6a](https://github.com/tibuntu/renovate-mcp/commit/a53ce6a3152fd7e8b43b325f9b9aa1c7b95ffd5e))
+* **service:** honour GIT_SSL_CAINFO and GIT_SSL_CAPATH for repository clones ([24b37b2](https://github.com/tibuntu/renovate-mcp/commit/24b37b29ce802dbbd9191ec6f6004a1178db9d68))
+* **service:** keep server paths out of dry_run logs in service mode ([271d381](https://github.com/tibuntu/renovate-mcp/commit/271d381e449a11ca54204103644eeddb1f56abf2))
+* **service:** keep temp paths out of validator output in service mode ([bbc3bd2](https://github.com/tibuntu/renovate-mcp/commit/bbc3bd20eeb972e6b6ef2e93a9f0d4f876d422b1))
+* **service:** refuse to start on git older than 2.32 ([5252eb2](https://github.com/tibuntu/renovate-mcp/commit/5252eb2ef5ff23473ace346ca27adbd9d1f0a315))
+* **service:** relabel temp-dir spellings and thrown errors in withRepo ([cdfd744](https://github.com/tibuntu/renovate-mcp/commit/cdfd744ee34fb437f405053f02591873dfc47d22))
+
+
+### Documentation
+
+* note what 3.0.0 changes for existing users ([c97c6e8](https://github.com/tibuntu/renovate-mcp/commit/c97c6e88f972de2876c778eab60dafeab64e34e9))
+
 ## [2.3.1](https://github.com/tibuntu/renovate-mcp/compare/v2.3.0...v2.3.1) (2026-12-13)
 
 
