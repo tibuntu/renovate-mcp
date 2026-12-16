@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: renovate-mcp
+  labels:
+    app.kubernetes.io/name: renovate-mcp
+    app.kubernetes.io/instance: renovate-mcp
+    app.kubernetes.io/version: "3.0.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: "renovate-mcp-1.0.0"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: renovate-mcp
+      app.kubernetes.io/instance: renovate-mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: renovate-mcp
+        app.kubernetes.io/instance: renovate-mcp
+    spec:
+      serviceAccountName: renovate-mcp
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: renovate-mcp
+          image: "ghcr.io/tibuntu/renovate-mcp:3.0.0"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: RENOVATE_MCP_PORT
+              value: "8080"
+            - name: RENOVATE_PLATFORM
+              value: "github"
+            - name: RENOVATE_MCP_ALLOWED_REPOS
+              value: '[]'
+            - name: RENOVATE_MCP_MAX_CONCURRENT_RUNS
+              value: "2"
+            - name: RENOVATE_MCP_MAX_CONCURRENT_FETCHES
+              value: "4"
+          envFrom:
+            - secretRef:
+                name: renovate-mcp
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi
