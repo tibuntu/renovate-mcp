@@ -129,7 +129,7 @@ The chart fails to render without `config.platform`, and the pod refuses to star
 |---|---|---|
 | `image.repository` / `image.tag` / `image.pullPolicy` | `ghcr.io/tibuntu/renovate-mcp` / chart `appVersion` / `IfNotPresent` | Image to run. |
 | `imagePullSecrets` | `[]` | Pull secrets for a private registry. |
-| `replicaCount` | `1` | Replicas. The service is stateless; the concurrency caps apply per replica. |
+| `replicaCount` | `1` | Replicas. The service is stateless, so replicas scale; the run and fetch caps apply per replica. |
 | `config.platform` | required | `RENOVATE_PLATFORM`: github, gitlab, gitea, forgejo or bitbucket. |
 | `config.endpoint` | `""` | `RENOVATE_ENDPOINT` for a self-hosted platform (`https://`). |
 | `config.allowedRepos` | `[]` | `RENOVATE_MCP_ALLOWED_REPOS` patterns. Empty means nothing can be fetched. |
@@ -140,6 +140,8 @@ The chart fails to render without `config.platform`, and the pod refuses to star
 | `config.maxConcurrentFetches` | `4` | `RENOVATE_MCP_MAX_CONCURRENT_FETCHES`. |
 | `existingSecret` | `""` | Secret loaded with `envFrom`: the bearer token and the platform token. |
 | `extraEnv` | `[]` | Extra container env entries, rendered last (see [Proxies and private CAs](#proxies-and-private-cas)). |
+| `extraVolumes` | `[]` | Extra pod volumes, rendered verbatim (for example a CA ConfigMap). |
+| `extraVolumeMounts` | `[]` | Extra container volume mounts, rendered verbatim. |
 | `resources` | `{}` | Requests and limits. |
 | `tmp.sizeLimit` | `2Gi` | Size of the `/tmp` volume. |
 | `service.type` / `service.port` | `ClusterIP` / `8080` | Service. |
@@ -161,7 +163,7 @@ Create that Secret in the target namespace before you apply, with the bearer tok
 kubectl apply -f manifests/
 ```
 
-The manifests have no Ingress or NetworkPolicy; use the chart for those, or write your own from the sections below. `manifests/` is generated from the chart by `scripts/render-manifests.sh`; do not edit it in a fork you want to keep in sync.
+The manifests have no Ingress or NetworkPolicy; use the chart for those, or write your own from the sections below. `manifests/` is generated from the chart by `scripts/render-manifests.sh`; change the chart and re-render with that script rather than editing `manifests/` by hand.
 
 ## Ingress and timeouts
 
@@ -211,26 +213,33 @@ A NetworkPolicy needs a CNI that enforces it. The same applies to an internal pa
 
 ## Proxies and private CAs
 
-Behind an egress proxy or a TLS-inspecting firewall, set the variables through `extraEnv` and mount the CA certificate yourself. The chart has no volume value for it, so use a patch or your own manifest for the mount; `extraEnv` only carries the variables:
+Proxies: set `HTTPS_PROXY` and `NO_PROXY` through `extraEnv`. They reach the server, git's HTTP transport and the Renovate child.
+
+Private CA: mount the CA file with `extraVolumes` and `extraVolumeMounts`, then point the clone and Node at it through `extraEnv`:
 
 ```yaml
+extraVolumes:
+  - name: forge-ca
+    configMap:
+      name: forge-ca
+extraVolumeMounts:
+  - name: forge-ca
+    mountPath: /etc/forge-ca
+    readOnly: true
 extraEnv:
   - name: HTTPS_PROXY
     value: http://proxy.corp.example:3128
   - name: NO_PROXY
     value: .cluster.local,.svc,10.0.0.0/8
-  - name: NODE_EXTRA_CA_CERTS
-    value: /etc/ssl/corp/ca.pem
   - name: GIT_SSL_CAINFO
-    value: /etc/ssl/corp/ca.pem
+    value: /etc/forge-ca/ca.pem
+  - name: NODE_EXTRA_CA_CERTS
+    value: /etc/forge-ca/ca.pem
 ```
 
-- `HTTPS_PROXY` / `NO_PROXY`: for the Renovate lookups and the clone.
-- `NODE_EXTRA_CA_CERTS`: adds the CA for Node (registry lookups, API calls).
-- `GIT_SSL_CAINFO`: the CA bundle for `git clone`. The file must be readable by UID 1000.
-- Mount the certificate from a ConfigMap or Secret at the path you named. The root filesystem is read-only, so mount it read-only under a path that is not `/tmp`.
-
-With a proxy set, also check that the platform host is reachable through it, or add it to `NO_PROXY` when it is not.
+- `GIT_SSL_CAINFO` is used by the repository clone. It replaces git's CA bundle for the clone, so the file must hold the forge host's full chain. (`GIT_SSL_CAPATH` is honoured too.)
+- `NODE_EXTRA_CA_CERTS` covers preset fetches and Renovate lookups.
+- Every other inherited `GIT_*` variable is dropped before the clone. `GIT_SSL_NO_VERIFY` is ignored; verification cannot be switched off.
 
 ## Upgrading
 
