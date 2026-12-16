@@ -1,0 +1,68 @@
+name: Image
+
+# Builds the service-mode container image for linux/amd64 on every pull request
+# that can change it, loads it into the runner's Docker daemon and smoke-tests
+# it. Nothing is pushed: publishing lives in the release pipeline.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig*.json"
+      - "scripts/smoke-test-*"
+      - ".github/workflows/image.yml"
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig*.json"
+      - "scripts/smoke-test-*"
+      - ".github/workflows/image.yml"
+  workflow_dispatch:
+
+# Least privilege: the build only reads the repository. Nothing is pushed.
+permissions:
+  contents: read
+
+# Cancel superseded PR runs; never cancel the run on main.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-smoke:
+    name: Build & smoke-test image
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The smoke script drives the running service with Node.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Single architecture: enough to catch build and start-up breakage on PRs.
+      # load: true puts the image in the local daemon; push: false keeps it off
+      # any registry.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: renovate-mcp:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test the image
+        run: scripts/smoke-test-image.sh renovate-mcp:ci

@@ -77,6 +77,8 @@ The Helm chart under `chart/` has its own version (`version` in `chart/Chart.yam
 
 **Chart publishing** (`.github/workflows/publish-chart.yml`) runs on pushes to `main` that touch `chart/` and on `workflow_dispatch`. It publishes the version in `chart/Chart.yaml` to GHCR once and tags it `chart-v<version>`, but only when the image for `appVersion` already exists. See [Releasing the chart](#releasing-the-chart).
 
+**Image checks** (`.github/workflows/image.yml`) run on PRs and pushes to `main` that touch the Dockerfile, `.dockerignore`, `src/`, the package manifests, `tsconfig*.json`, `scripts/smoke-test-*` or the workflow itself. They build the service image for `linux/amd64` without pushing, load it and run `scripts/smoke-test-image.sh`, which starts it as a non-root user with a read-only root filesystem. That catches what `ci.yml` cannot see: a missing `git` in the image, a broken `files` allowlist, and a start-up failure under the production user or filesystem setup.
+
 **Maintainer tooling** (`.github/workflows/claude.yml`) lets the repo owner trigger [`anthropics/claude-code-action`](https://github.com/anthropics/claude-code-action) by mentioning `@claude` in an issue, comment, or review. Gated on `sender.login == repository_owner`, so mentions from anyone else are ignored. Needs the `CLAUDE_CODE_OAUTH_TOKEN` secret on the repo; outside contributors and forks do not need any Anthropic credentials to work on this project. `.github/workflows/claude-code-review.yml` is a manual (`workflow_dispatch`) run that takes a PR number and runs the `code-review` plugin against that PR, using the same secret.
 
 ## Integration testing
