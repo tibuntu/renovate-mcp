@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.0.1](https://github.com/tibuntu/renovate-mcp/compare/v3.0.0...v3.0.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* expand nested extends like Renovate does ([0514f56](https://github.com/tibuntu/renovate-mcp/commit/0514f561b06726deeee704dbe94f5a91b58485fb))
+* **lint_config:** flag deprecated matcher keys inside packageRules ([9c3660f](https://github.com/tibuntu/renovate-mcp/commit/9c3660fd7b87c2db8ebe029126975452dfc8eb16))
+* **lint_config:** report /…/ patterns that don't compile ([18a7eb4](https://github.com/tibuntu/renovate-mcp/commit/18a7eb4e46f244e9e9b577674e3cab479601904a))
+* **lint_config:** validate schedules with Renovate's parser ([0bf665d](https://github.com/tibuntu/renovate-mcp/commit/0bf665d86cfcf118e2e068971f7aa4ac50957250))
+* **test_package_rules:** keep the result small enough for MCP clients ([3ef6776](https://github.com/tibuntu/renovate-mcp/commit/3ef6776993187809a4e7159fedac0ab7de3f2eee))
+
 ## [3.0.0](https://github.com/tibuntu/renovate-mcp/compare/v2.3.1...v3.0.0) (2026-12-16)
 
 This major release adds **a shared service mode**. `renovate-mcp serve` runs the server over HTTP, so a platform team deploys it once with a shared read-only token and everyone else connects their assistant to it without installing anything or holding a token. It ships as **a container image and a Helm chart**. The stdio server works as before, with one change in how it treats arguments; see the upgrade note.
