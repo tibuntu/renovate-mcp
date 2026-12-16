@@ -191,3 +191,62 @@ jobs:
           subject-name: ghcr.io/tibuntu/renovate-mcp
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+  # Keeps the chart's appVersion in step with the image just published. A newer
+  # version opens a pull request (merging it publishes the chart); when the chart
+  # already names this version, the chart is published directly.
+  chart-followup:
+    needs: image
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: write  # gh workflow run publish-chart.yml
+    env:
+      # Passed through env, never interpolated into scripts (dispatch input).
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      # The PAT, not GITHUB_TOKEN: a branch pushed with GITHUB_TOKEN would not
+      # trigger helm.yaml on the pull request.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+        with:
+          version: v4.3.3
+
+      - name: Raise the chart appVersion
+        id: bump
+        run: |
+          set -euo pipefail
+          result="$(scripts/bump-chart-app-version.sh "${RELEASE_TAG#v}")"
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+
+      - name: Open the pull request
+        if: steps.bump.outputs.result == 'changed'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          branch="chore/chart-app-version-${version}"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "Branch $branch already exists on origin; skipping (re-run)."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898273+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add chart manifests
+          git commit -m "chore(chart): deploy renovate-mcp ${version} by default"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "chore(chart): deploy renovate-mcp ${version} by default" \
+            --body "Opened by the publish pipeline after the renovate-mcp ${version} image was pushed. It raises the chart's appVersion, bumps the chart version, and re-renders manifests/. Merging this publishes the chart."
+
+      - name: Publish the chart
+        if: steps.bump.outputs.result == 'unchanged'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run publish-chart.yml --ref main
