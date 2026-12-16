@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: image-tags.sh <tag> <newline-separated existing tags>
 # Prints the image tags to push for a release tag, one per line.
-# `latest` is printed only when <tag> is the highest v<semver> in the existing tags.
+# A floating tag never moves backwards: `X.Y` only when <tag> is the highest
+# v<semver> in X.Y.*, `X` only when highest in X.*, `latest` only when highest overall.
 set -euo pipefail
 
 tag="${1:-}"
@@ -15,11 +16,14 @@ if ! [[ "$tag" =~ $re ]]; then
 fi
 
 v="${tag#v}"
-echo "$image:$v"
-echo "$image:${v%.*}"
-echo "$image:${v%%.*}"
+minor="${v%.*}"
+major="${v%%.*}"
 
-highest=$(printf '%s\n' "$existing" | grep -E "$re" | sort -V | tail -n 1 || true)
-if [ "$highest" = "$tag" ]; then
-  echo "$image:latest"
-fi
+# Highest existing release tag starting with $1 ("" = any release).
+highest() { printf '%s\n' "$existing" | grep -E "$re" | grep -F "$1" | sort -V | tail -n 1 || true; }
+
+echo "$image:$v"
+[ "$(highest "v$minor.")" = "$tag" ] && echo "$image:$minor"
+[ "$(highest "v$major.")" = "$tag" ] && echo "$image:$major"
+[ "$(highest "")" = "$tag" ] && echo "$image:latest"
+exit 0
