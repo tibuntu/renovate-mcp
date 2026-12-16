@@ -8,3 +8,7 @@ manifests
 test
 .github
 *.tgz
+.superpowers
+.planning
+.env*
+.claude
