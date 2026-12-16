@@ -8,7 +8,7 @@ The five `src/data/*.generated.ts` files are committed snapshots of Renovate's b
 
 - `src/data/presets.generated.ts` — preset catalogue
 - `src/data/managers.generated.ts` — valid manager names for `lint_config`'s `matchManagers-unknown-name` rule, and for the `renovate://managers` resource
-- `src/data/migrations.generated.ts` — deprecated-key rename map for `lint_config`'s `deprecated-key` rule
+- `src/data/migrations.generated.ts` — deprecated keys for `lint_config`'s `deprecated-key` rule: the top-level rename map, plus the `packageRules` matcher keys Renovate's `PackageRulesMigration` rewrites (found by probing the migration; `test_package_rules` warns on the same list)
 - `src/data/options.generated.ts` — config option definitions for the `renovate://options` / `renovate://option/{name}` resources
 - `src/data/datasources.generated.ts` — valid datasource ids for `lint_config`'s `matchDatasources-unknown-name` rule, the ids without release-timestamp support for its `release-age-without-timestamp` rule, and for the `renovate://datasources` resource
 

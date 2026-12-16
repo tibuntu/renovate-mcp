@@ -17,8 +17,22 @@
  * Plus the flat Dependency Dashboard options (`dependencyDashboardTitle`, …),
  * emitted with their `dependencyDashboard.<field>` target. Rename chains are
  * followed to the final key.
+ *
+ * A second list, `DEPRECATED_PACKAGE_RULE_KEYS`, holds the matcher keys that
+ * `PackageRulesMigration` rewrites inside each `packageRules` entry (renames
+ * such as `paths` → `matchFileNames`, and folds such as `excludePackageNames`
+ * → `!name` in `matchPackageNames`). That migration is keyed on
+ * `packageRules` itself and not flagged `deprecated`, so the first list never
+ * sees them. They are found by probing: every candidate key is run through
+ * `MigrationsService.run({ packageRules: [{ [key]: ["x"] }] })` and kept when
+ * it disappears. Candidates are every option name plus every identifier-like
+ * string literal in the migration's own source, so a future deprecation is
+ * picked up on regeneration without editing this script.
  * lint_config flags every entry; migrate_config shows the replacement.
  */
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { isDeepStrictEqual } from "node:util";
 import {
   generatedHeader,
   refuseIfSymlink,
@@ -60,6 +74,50 @@ if (!flatDependencyDashboardOptions) {
 for (const [oldKey, { field }] of Object.entries(flatDependencyDashboardOptions)) {
   byOldKey.set(oldKey, { oldKey, newKey: `dependencyDashboard.${field}` });
 }
+// packageRules-level matcher keys, by probing (see header).
+const PACKAGE_RULES_MIGRATION =
+  "renovate/dist/config/migrations/custom/package-rules-migration.js";
+const { renameMap } = await import(PACKAGE_RULES_MIGRATION);
+if (!renameMap) throw new Error("renovate no longer exports renameMap from package-rules-migration");
+const { getOptions } = await import("renovate/dist/config/options/index.js");
+const migrationSource = await readFile(
+  createRequire(import.meta.url).resolve(PACKAGE_RULES_MIGRATION),
+  "utf8",
+);
+const candidates = new Set([
+  ...getOptions().map((o) => o.name),
+  ...Object.keys(renameMap),
+  ...Object.values(renameMap),
+  ...[...migrationSource.matchAll(/["']([a-z][A-Za-z]+)["']/g)].map((m) => m[1]),
+]);
+const PROBE_VALUE = ["x"];
+const ruleKeys = new Map();
+for (const key of [...candidates].sort()) {
+  let rule;
+  try {
+    rule = MigrationsService.run({ packageRules: [{ [key]: PROBE_VALUE }] }).packageRules?.[0];
+  } catch {
+    continue;
+  }
+  if (!rule || typeof rule !== "object" || key in rule) continue;
+  const added = Object.keys(rule);
+  if (added.length !== 1) {
+    throw new Error(`packageRules probe for ${key} produced ${JSON.stringify(rule)}`);
+  }
+  const [target] = added;
+  // Same value under a new key is a rename; anything else (`!x`, `/x/`,
+  // `x{/,}**`) is a fold into the target matcher.
+  ruleKeys.set(
+    key,
+    isDeepStrictEqual(rule[target], PROBE_VALUE)
+      ? { oldKey: key, newKey: target }
+      : { oldKey: key, mergedInto: target },
+  );
+}
+if (!ruleKeys.has("matchPackagePatterns") || !ruleKeys.has("paths")) {
+  throw new Error("packageRules probe found no matcher deprecations; did the migration move?");
+}
+
 // Follow rename chains (masterIssueTitle → dependencyDashboardTitle →
 // dependencyDashboard.title) so a finding never suggests another deprecated
 // key. A chain ending in a custom migration keeps no `newKey`.
@@ -71,7 +129,12 @@ for (const entry of byOldKey.values()) {
     if (next === undefined) delete entry.newKey;
     else entry.newKey = next;
   }
+  // A target that is itself a deprecated matcher (`excludedPackageNames` →
+  // `excludePackageNames`, which Renovate folds into `matchPackageNames`)
+  // would only trade one deprecated key for another; drop the suggestion.
+  if (entry.newKey !== undefined && ruleKeys.has(entry.newKey)) delete entry.newKey;
 }
+const ruleEntries = [...ruleKeys.values()];
 const entries = [...byOldKey.values()].sort((a, b) =>
   a.oldKey.localeCompare(b.oldKey),
 );
@@ -84,6 +147,8 @@ export interface DeprecatedKeyEntry {
   readonly oldKey: string;
   /** Current key that replaces it — plain renames only; custom migrations omit it. */
   readonly newKey?: string;
+  /** packageRules only: matcher the values are folded into, rewritten (\`!x\`, \`/x/\`, \`x{/,}**\`). */
+  readonly mergedInto?: string;
 }
 
 /**
@@ -95,10 +160,17 @@ export interface DeprecatedKeyEntry {
  * shows the replacement).
  */
 export const DEPRECATED_KEYS: readonly DeprecatedKeyEntry[] = Object.freeze(${JSON.stringify(entries, null, 2)});
+
+/**
+ * Matcher keys Renovate's \`PackageRulesMigration\` rewrites inside each
+ * \`packageRules\` entry, found by probing the migration: plain renames carry
+ * \`newKey\`, folds into another matcher carry \`mergedInto\`.
+ */
+export const DEPRECATED_PACKAGE_RULE_KEYS: readonly DeprecatedKeyEntry[] = Object.freeze(${JSON.stringify(ruleEntries, null, 2)});
 `;
 
 await writeGenerated(
   OUT_PATH,
   generatedHeader("migrations") + body,
-  `${entries.length} deprecated keys`,
+  `${entries.length} deprecated keys, ${ruleEntries.length} deprecated packageRules keys`,
 );

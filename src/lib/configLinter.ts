@@ -5,6 +5,7 @@ import {
 } from "../data/datasources.generated.js";
 import {
   DEPRECATED_KEYS,
+  DEPRECATED_PACKAGE_RULE_KEYS,
   type DeprecatedKeyEntry,
 } from "../data/migrations.generated.js";
 import { isRecord } from "./util.js";
@@ -60,6 +61,11 @@ const NO_TIMESTAMP_DATASOURCES: ReadonlySet<string> = new Set(
 
 const DEPRECATED_KEY_LOOKUP: ReadonlyMap<string, DeprecatedKeyEntry> = new Map(
   DEPRECATED_KEYS.map((e) => [e.oldKey, e]),
+);
+
+// Matcher keys Renovate's PackageRulesMigration rewrites inside each rule.
+const DEPRECATED_RULE_KEY_LOOKUP: ReadonlyMap<string, DeprecatedKeyEntry> = new Map(
+  DEPRECATED_PACKAGE_RULE_KEYS.map((e) => [e.oldKey, e]),
 );
 
 const DEPRECATED_KEY_CONTAINERS = ["packageRules", "hostRules", "customManagers"] as const;
@@ -541,9 +547,19 @@ function checkHostRuleInlineSecret(
 }
 
 function makeDeprecatedKeyFinding(
-  { oldKey, newKey }: DeprecatedKeyEntry,
+  { oldKey, newKey, mergedInto }: DeprecatedKeyEntry,
   path: string,
 ): LintFinding {
+  if (mergedInto !== undefined) {
+    return {
+      ruleId: "deprecated-key",
+      severity: "warn",
+      path,
+      value: oldKey,
+      message: `Key '${oldKey}' is deprecated; Renovate folds its values into '${mergedInto}' as rewritten patterns (\`!name\` for exclusions, \`/re/\` for patterns, \`prefix{/,}**\` for prefixes). Run migrate_config to auto-apply.`,
+      suggestion: mergedInto,
+    };
+  }
   // Plain renames carry the replacement; custom migrations (value coercions,
   // structural rewrites) only tell us the key is deprecated.
   if (newKey === undefined) {
@@ -597,7 +613,9 @@ function checkDeprecatedKeys(config: unknown, findings: LintFinding[]): void {
     arr.forEach((item, i) => {
       if (!isRecord(item)) return;
       for (const key of Object.keys(item)) {
-        const entry = DEPRECATED_KEY_LOOKUP.get(key);
+        const entry =
+          (container === "packageRules" ? DEPRECATED_RULE_KEY_LOOKUP.get(key) : undefined) ??
+          DEPRECATED_KEY_LOOKUP.get(key);
         if (entry) {
           findings.push(makeDeprecatedKeyFinding(entry, `${container}[${i}].${key}`));
         }

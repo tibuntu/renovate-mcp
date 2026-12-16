@@ -106,6 +106,15 @@ describe("detectLegacyKeys", () => {
     expect(warnings[0]).toMatch(/migrate_config/);
   });
 
+  it("covers every PackageRulesMigration key, folds included (generated list)", () => {
+    const [warning] = detectLegacyKeys([
+      { excludePackageNames: ["bar"], matchDepPrefixes: ["@x/"], managers: ["npm"], enabled: false },
+    ]);
+    expect(warning).toMatch(/excludePackageNames/);
+    expect(warning).toMatch(/matchDepPrefixes/);
+    expect(warning).toMatch(/managers/);
+  });
+
   it("is silent for fully-migrated configs", () => {
     expect(detectLegacyKeys([{ matchPackageNames: ["x"] }])).toEqual([]);
   });
