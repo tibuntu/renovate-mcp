@@ -57,16 +57,27 @@ const STDIO_LINES = [
 
 const BASE_INSTRUCTIONS = STDIO_LINES.join("\n");
 
-const SERVICE_NOTICE =
-  "This is a shared, read-only service. Name a repository as `repo` (`owner/repo` on the service's platform, optional `ref`); it is fetched for the call and discarded. The service cannot write files: give the final, validated config to the user to commit.";
+const SERVICE_REPO =
+  "Name a repository as `repo` (`owner/repo` on the service's platform, optional `ref`); it is fetched for the call and discarded.";
+const SERVICE_NOTICE = `This is a shared, read-only service. ${SERVICE_REPO} The service cannot write files: give the final, validated config to the user to commit.`;
+const SERVICE_WRITE_NOTICE = `This is a shared service. ${SERVICE_REPO} It writes to no branch but its own: write_config proposes the final config as a pull request (merge request) from a branch the service names, and a later call updates that open request instead of opening a second one. Call it only after the user has explicitly confirmed the config, and give them the URL it returns.`;
+const SERVICE_WRITE_STEP = " 17. write_config           — open or update a pull request with the agreed-upon config (validates first)";
 const SERVICE_CHECK_SETUP =
   "Before the first repo-touching tool call in a session (read_config, resolve_config, dry_run, …), call check_setup with the same `repo`. It reports the service's platform, clone host, allowlist and token state up front (e.g. \"No token is set for github.com: only public repositories can be fetched.\") instead of waiting for a fetch to fail. `allowed` there is the allowlist's answer only: when a repository cannot be fetched, call check_setup again with `probe: true` to see whether the service's token can read it. Skip if the user has already confirmed setup or is doing offline-only work.";
 
 // ponytail: derived from the stdio lines so the two lists cannot drift; the
-// step-17 line is the only one dropped, the check_setup paragraph the only one swapped.
-const SERVICE_INSTRUCTIONS = STDIO_LINES.flatMap((l) =>
-  !l.includes("write_config") ? [l] : l.startsWith("Before the first") ? [SERVICE_NOTICE, "", SERVICE_CHECK_SETUP] : [],
-).join("\n");
+// step-17 line is the only one dropped (reworded when the service can open pull
+// requests), the check_setup paragraph the only one swapped.
+const serviceInstructions = (canWrite: boolean) =>
+  STDIO_LINES.flatMap((l) =>
+    !l.includes("write_config")
+      ? [l]
+      : l.startsWith("Before the first")
+        ? [canWrite ? SERVICE_WRITE_NOTICE : SERVICE_NOTICE, "", SERVICE_CHECK_SETUP]
+        : canWrite
+          ? [SERVICE_WRITE_STEP]
+          : [],
+  ).join("\n");
 
 type Handler = (...args: unknown[]) => unknown;
 
@@ -104,7 +115,7 @@ export function buildServer(mode: ServerMode, setup: SetupStatus): McpServer {
   // Service startup already refused a broken install: no banner there.
   const banner = suppressBanner || service ? null : startupBanner(setup);
   const instructions = service
-    ? SERVICE_INSTRUCTIONS
+    ? serviceInstructions(mode.service.config.write !== undefined)
     : banner
       ? [BASE_INSTRUCTIONS, "", banner].join("\n")
       : BASE_INSTRUCTIONS;
@@ -129,7 +140,8 @@ export function buildServer(mode: ServerMode, setup: SetupStatus): McpServer {
   registerExplainSchedule(server, mode);
   registerExplainPaths(server, mode);
   registerMigrateConfig(server, mode);
-  if (!service) registerWriteConfig(server, mode);
+  // Service mode: registers nothing unless the service holds a write token (ADR-0012).
+  registerWriteConfig(server, mode);
   registerGetVersion(server, mode);
   registerPresetResources(server, mode);
   registerOptionResources(server, mode);

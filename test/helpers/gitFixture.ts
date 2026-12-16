@@ -79,6 +79,7 @@ export function testRuntime(
     maxConcurrentFetches: 4,
     platform: "github",
     cloneBaseUrl: baseUrl,
+    apiBaseUrl: "https://api.github.com",
     ...overrides,
   };
   return {

@@ -13,6 +13,7 @@ type Session = Pick<McpSession, "close"> & { request<T>(method: string): Promise
 const MODES: Array<[string, () => Promise<Session>]> = [
   ["stdio", () => startServer()],
   ["service", () => startService()],
+  ["service with a write token", () => startService({ RENOVATE_MCP_WRITE_TOKEN: "guard-write-token" })],
 ];
 
 let session: Session;

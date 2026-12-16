@@ -33,6 +33,15 @@ export const PUBLIC_HOST: Record<HostedPlatform, string> = {
   bitbucket: "bitbucket.org",
 };
 
+/** Each platform's public API base, no trailing slash. A `RENOVATE_ENDPOINT` replaces it for the home platform. */
+export const PUBLIC_API_BASE: Record<HostedPlatform, string> = {
+  github: "https://api.github.com",
+  gitlab: "https://gitlab.com/api/v4",
+  gitea: "https://gitea.com/api/v1",
+  forgejo: "https://code.forgejo.org/api/v1",
+  bitbucket: "https://api.bitbucket.org",
+};
+
 export const HOST_TOKENS_ENV = "RENOVATE_MCP_HOST_TOKENS";
 
 /** One `RENOVATE_MCP_HOST_TOKENS` entry. `tokenEnv` names another env var; the value never appears here. */

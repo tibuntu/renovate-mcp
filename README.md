@@ -52,7 +52,7 @@ Nineteen tools, seven resources, and five workflow prompts. Each tool name below
 | [`explain_schedule`](docs/tools.md#explain_schedule) | Answer "when will this `schedule` actually run?": active-now plus the next run windows in UTC and the config's `timezone`, computed with Renovate's own schedule matcher; invalid schedules return Renovate's message and the fact that it then runs at any time. Offline. |
 | [`explain_paths`](docs/tools.md#explain_paths) | Show which files Renovate scans under `includePaths` / `ignorePaths` (preset-added ones included, each attributed to its source), flag dead patterns and `ignorePaths` entries that drop files only by substring (`test` dropping `src/latest/`), and count each `matchFileNames` entry against the real repo. Offline. |
 | [`migrate_config`](docs/tools.md#migrate_config) | Apply Renovate's built-in migrations and return the migrated config plus a unified diff. Does not write. |
-| [`write_config`](docs/tools.md#write_config) | Validate, then atomically write a config to disk. Preserves comments/key order on existing JSON-with-comments files; for `package.json` edits only the nested `renovate` key. |
+| [`write_config`](docs/tools.md#write_config) | Validate, then atomically write a config to disk. Preserves comments/key order on existing JSON-with-comments files; for `package.json` edits only the nested `renovate` key. In a shared service with a write token: the same edit as a pull request, updated in place by later calls. |
 | [`renovate://presets`](docs/tools.md#renovatepresets) (resource) | Markdown index of all built-in presets grouped by namespace. |
 | [`renovate://presets/{namespace}`](docs/tools.md#renovatepresetsnamespace) (resource) | Markdown listing for a single namespace. |
 | [`renovate://preset/{name}`](docs/tools.md#renovatepresetname) (resource) | Expanded JSON body for one preset. |
@@ -166,14 +166,14 @@ claude mcp add renovate -s user -e GITHUB_COM_TOKEN=ghp_xxx -- renovate-mcp
 
 ## Run as a shared service
 
-`renovate-mcp serve` runs the same server as a shared HTTP service for a team. A platform team deploys it once, holding the shared credentials; developers connect their assistant to it and name a repository (`owner/repo`) instead of installing anything or holding tokens. It is read-only: tools run on a throwaway copy of the repository, and `write_config` is not offered.
+`renovate-mcp serve` runs the same server as a shared HTTP service for a team. A platform team deploys it once, holding the shared credentials; developers connect their assistant to it and name a repository (`owner/repo`) instead of installing anything or holding tokens. It is read-only by default: tools run on a throwaway copy of the repository, and `write_config` is not offered. With a second, write-scoped token (`RENOVATE_MCP_WRITE_TOKEN`) `write_config` opens a pull request with the validated config instead, and updates that request on a later call.
 
 ```bash
 docker run --rm --read-only --tmpfs /tmp -p 8080:8080 -e RENOVATE_PLATFORM=github -e RENOVATE_MCP_AUTH_TOKEN="$RENOVATE_MCP_AUTH_TOKEN" -e RENOVATE_MCP_ALLOWED_REPOS='["acme/*"]' -e GITHUB_TOKEN="$GITHUB_TOKEN" ghcr.io/tibuntu/renovate-mcp:3
 helm install renovate-mcp oci://ghcr.io/tibuntu/charts/renovate-mcp --version <chart version> --set config.platform=github --set existingSecret=renovate-mcp --set-json 'config.allowedRepos=["acme/*"]'
 ```
 
-Compose, the plain manifests, ingress timeouts, network policy and proxies are in [`docs/deployment.md`](docs/deployment.md). Trust model in one sentence: whoever can reach the service sees what its shared token sees, so use a read-only token scoped to what every caller may see; the repository allowlist is a second line and does not bound preset fetches.
+Compose, the plain manifests, ingress timeouts, network policy and proxies are in [`docs/deployment.md`](docs/deployment.md). Trust model in one sentence: whoever can reach the service sees what its shared token sees, so use a read-only token scoped to what every caller may see; the repository allowlist is a second line and does not bound preset fetches. With a write token, whoever can reach the service can also open pull requests on the allowlisted repositories that token can push to.
 
 **New in 3.0.** 3.0.0 adds the shared service (image and chart). For the stdio server one thing changes: `renovate-mcp` exits with a usage line when given an argument other than `serve`, so a client configuration that passes a stray argument must drop it. Everything else keeps working.
 

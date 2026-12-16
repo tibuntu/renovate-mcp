@@ -7,7 +7,7 @@
 A platform team deploys the service once. People who want to design a Renovate config connect their assistant to it and name a repository (`owner/repo`); the service fetches it, runs the tools on a throwaway copy and removes the copy. Users need no local install and hold no tokens. The service holds the shared credentials and no caller can read them.
 
 - Same binary, same tools. `renovate-mcp` with no argument is stdio, unchanged. `renovate-mcp serve` is service mode. It is an argument and not a variable so that a stray variable in an existing stdio client config cannot change the security posture.
-- Read-only. `write_config` is not offered; the assistant hands the validated config to the user, who commits it. The service never opens a PR.
+- Read-only by default. `write_config` is not offered; the assistant hands the validated config to the user, who commits it. With a second, write-scoped token the service can instead open a pull request with the config: see [Pull requests](#pull-requests-optional).
 - Local-only `dry_run`: Renovate always runs with `--platform=local` on the fetched copy of `repo`. Remote-platform dry runs are not available.
 - One home platform. `repo` always names a repository on the platform set by `RENOVATE_PLATFORM` (at `RENOVATE_ENDPOINT` for a self-hosted one).
 - Stateless. No sessions, no caching of repositories, no stored reports. Replicas need no sticky routing.
@@ -17,7 +17,8 @@ A platform team deploys the service once. People who want to design a Renovate c
 Read this before pointing the service at anything.
 
 - **Whoever can reach the service may see what the shared token sees.** There is no per-user identity or authorization in v3. Access is controlled in front of the service (network policy, ingress, an SSO proxy) plus the optional built-in bearer token.
-- **The shared token must be read-only and see only what every caller may see.** The token's scope is the real security boundary. Use a token that can read repository contents and nothing else, on the narrowest set of repositories. Do not give the service a token that can write, or that can see repositories some callers must not.
+- **The shared token must be read-only and see only what every caller may see.** The token's scope is the real security boundary. Use a token that can read repository contents and nothing else, on the narrowest set of repositories. Do not give the service a read token that can write, or that can see repositories some callers must not. Write scope belongs in the separate `RENOVATE_MCP_WRITE_TOKEN` only.
+- **With a write token, whoever can reach the service can open pull requests.** On every allowlisted repository that token can push to, with a config, title and description the caller chooses. A later call replaces the proposal in the request the service already has open for that base branch. There is no per-user identity, so the request shows the token's identity, not the caller's. Nothing is merged and no branch but the service's own is written: review is the control. Keep repositories that auto-merge requests from that identity out of the token's reach.
 - **The allowlist does not bound preset fetches or Renovate's own reach.** `RENOVATE_MCP_ALLOWED_REPOS` bounds which repositories can be named as `repo`, that is, what the service fetches and analyses directly. It is checked before anything touches the network. It does not bound:
   - preset fetches: a caller can send a config as text with `externalPresets: true` and `extends: ["local>other/repo//file.json"]`, and the server's own fetcher reads that file with the shared token, allowlist or not;
   - what Renovate reaches through a repository's own config: a config can extend a preset in another repository or look up releases of another repository, and Renovate attaches the host's token to those requests. That is how Renovate behaves on any shared bot.
@@ -43,10 +44,30 @@ Read this before pointing the service at anything.
 | `RENOVATE_PLATFORM` | required | The home platform: github, gitlab, gitea, forgejo or bitbucket. |
 | `RENOVATE_ENDPOINT` | platform's public API | Home API endpoint for a self-hosted platform. Must be `https://`. |
 | existing token variables | | `RENOVATE_TOKEN`, `<PLATFORM>_TOKEN`, `GITHUB_COM_TOKEN`, `RENOVATE_MCP_HOST_TOKENS`, bound to hosts as in [ADR-0008](adrs/0008-host-scoped-credentials.md). The clone uses the platform token for the home host; `GITHUB_COM_TOKEN` never clones. With no token the clone is anonymous, which works for public repositories. |
+| `RENOVATE_MCP_WRITE_TOKEN` | unset | Write-scoped token for the home platform. Setting it enables `write_config` ([Pull requests](#pull-requests-optional)). Its value must not appear in any other variable. |
+| `RENOVATE_MCP_GIT_AUTHOR` | `renovate-mcp <renovate-mcp@noreply.invalid>` | `Name <email>` of the commits `write_config` pushes. |
 
-The service exits 1 with one line on stderr, and never listens, when `RENOVATE_PLATFORM` is not a hosted platform, when neither `RENOVATE_MCP_AUTH_TOKEN` (a whitespace-only value counts as unset) nor `RENOVATE_MCP_ALLOW_UNAUTHENTICATED=true` is set, when `RENOVATE_MCP_ALLOWED_REPOS`, `RENOVATE_MCP_ALLOWED_HOSTS`, `RENOVATE_MCP_ALLOWED_ORIGINS` or `RENOVATE_MCP_HOST_TOKENS` is malformed, when `RENOVATE_ENDPOINT` is not `https://`, when `git` or the Renovate binaries cannot be run, or when `git` is older than 2.32.
+The service exits 1 with one line on stderr, and never listens, when `RENOVATE_PLATFORM` is not a hosted platform, when neither `RENOVATE_MCP_AUTH_TOKEN` (a whitespace-only value counts as unset) nor `RENOVATE_MCP_ALLOW_UNAUTHENTICATED=true` is set, when `RENOVATE_MCP_ALLOWED_REPOS`, `RENOVATE_MCP_ALLOWED_HOSTS`, `RENOVATE_MCP_ALLOWED_ORIGINS` or `RENOVATE_MCP_HOST_TOKENS` is malformed, when `RENOVATE_ENDPOINT` is not `https://`, when the value of `RENOVATE_MCP_WRITE_TOKEN` is also set in another variable or the variable is named by a `RENOVATE_MCP_HOST_TOKENS` entry, when `RENOVATE_MCP_GIT_AUTHOR` is malformed, when `git` or the Renovate binaries cannot be run, or when `git` is older than 2.32.
 
 **git 2.32 or newer is required.** Every clone hardening setting (`core.symlinks=false`, `core.hooksPath`, an empty `credential.helper`, `http.followRedirects=false`, the token header) reaches git through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n` (git 2.31) and `GIT_CONFIG_GLOBAL` (git 2.32). Older git ignores them without a word, so the service refuses to start on it.
+
+## Pull requests (optional)
+
+Out of the box the service cannot change anything. To let a session end in a pull request, give the service a second token ([ADR-0012](adrs/0012-service-mode-pull-requests.md), [Security — the write token](security.md#service-mode-the-write-token)):
+
+```bash
+kubectl create secret generic renovate-mcp \
+  --from-literal=RENOVATE_MCP_AUTH_TOKEN="$RENOVATE_MCP_AUTH_TOKEN" \
+  --from-literal=GITHUB_TOKEN="$READ_ONLY_TOKEN" \
+  --from-literal=RENOVATE_MCP_WRITE_TOKEN="$WRITE_TOKEN"
+```
+
+- `RENOVATE_MCP_WRITE_TOKEN` goes into the same Secret (`existingSecret`), or `-e RENOVATE_MCP_WRITE_TOKEN=...` with Docker. It needs to push a branch and to list, open and edit pull requests on the repositories it should reach, and nothing more: on GitHub a fine-grained token with `Contents: write` and `Pull requests: write`; on GitLab a project or group access token with the `api` and `write_repository` scopes and the Developer role; on Gitea and Forgejo a token with repository write; on Bitbucket a repository or workspace access token with `repository:write` and `pullrequest:write`.
+- Keep the read token read-only. The service refuses to start when the write token's value is also set in any other variable.
+- `RENOVATE_MCP_GIT_AUTHOR` (`Name <email>`) sets the commit author; set it through `extraEnv` when the forge only accepts commits from a known address.
+- The pull request is opened and updated by the server's own HTTP client, so behind a proxy it needs `NODE_USE_ENV_PROXY=1` like the preset fetches ([Proxies and private CAs](#proxies-and-private-cas)). The push is git and honours `HTTPS_PROXY` directly.
+
+With the token set, `write_config` appears in the tool list and `check_setup` reports `pullRequests: true`. Each call validates the config, pushes one commit with one Renovate config file to the service's own `renovate-mcp/config-<base>` branch, and opens a pull request (a merge request on GitLab) against the default branch or the given `ref`. A second call for the same base branch updates that open request instead of opening another one. The service replaces its branch only while it holds nothing but the service's own commit, writes to no other branch, never merges, and pushes nothing when validation fails. Keep `RENOVATE_MCP_GIT_AUTHOR` stable: its email is how the service recognises its own commit. Remove the variable and restart to go back to read-only.
 
 ## HTTP surface
 
@@ -138,7 +159,7 @@ The chart fails to render without `config.platform`, and the pod refuses to star
 | `config.allowUnauthenticated` | `false` | `RENOVATE_MCP_ALLOW_UNAUTHENTICATED`. Only behind other access control. |
 | `config.maxConcurrentRuns` | `2` | `RENOVATE_MCP_MAX_CONCURRENT_RUNS`. |
 | `config.maxConcurrentFetches` | `4` | `RENOVATE_MCP_MAX_CONCURRENT_FETCHES`. |
-| `existingSecret` | `""` | Secret loaded with `envFrom`: the bearer token and the platform token. |
+| `existingSecret` | `""` | Secret loaded with `envFrom`: the bearer token, the platform token and, to enable pull requests, `RENOVATE_MCP_WRITE_TOKEN`. |
 | `extraEnv` | `[]` | Extra container env entries, rendered last (see [Proxies and private CAs](#proxies-and-private-cas)). |
 | `extraVolumes` | `[]` | Extra pod volumes, rendered verbatim (for example a CA ConfigMap). |
 | `extraVolumeMounts` | `[]` | Extra container volume mounts, rendered verbatim. |
@@ -214,7 +235,7 @@ A NetworkPolicy needs a CNI that enforces it. The same applies to an internal pa
 
 ## Proxies and private CAs
 
-Proxies: set `HTTPS_PROXY` and `NO_PROXY` through `extraEnv`. Git's HTTP transport and the Renovate child honour them directly. The server's own requests (preset fetches for `resolve_config` with `externalPresets`, and the `check_setup` endpoint probe) use Node's built-in `fetch`, which ignores them unless `NODE_USE_ENV_PROXY=1` is set too. List hostnames or domain suffixes (`.corp.example`) in `NO_PROXY`: only git honours CIDR ranges such as `10.0.0.0/8`; Node and Renovate match `NO_PROXY` entries against the hostname only, so a CIDR entry still sends those requests through the proxy.
+Proxies: set `HTTPS_PROXY` and `NO_PROXY` through `extraEnv`. Git's HTTP transport and the Renovate child honour them directly. The server's own requests (preset fetches for `resolve_config` with `externalPresets`, the `check_setup` endpoint probe, and the request that opens a pull request) use Node's built-in `fetch`, which ignores them unless `NODE_USE_ENV_PROXY=1` is set too. List hostnames or domain suffixes (`.corp.example`) in `NO_PROXY`: only git honours CIDR ranges such as `10.0.0.0/8`; Node and Renovate match `NO_PROXY` entries against the hostname only, so a CIDR entry still sends those requests through the proxy.
 
 Private CA: mount the CA file with `extraVolumes` and `extraVolumeMounts`, then point the clone and Node at it through `extraEnv`:
 
@@ -240,8 +261,8 @@ extraEnv:
     value: /etc/forge-ca/ca.pem
 ```
 
-- `GIT_SSL_CAINFO` is used by the repository clone. It replaces git's CA bundle for the clone, so the file must hold the CA certificate(s) that issued the forge's certificate: the root plus any intermediates the server does not send. (`GIT_SSL_CAPATH` is honoured too.)
-- `NODE_EXTRA_CA_CERTS` covers preset fetches and Renovate lookups.
+- `GIT_SSL_CAINFO` is used by the repository clone and by the push of a pull request branch. It replaces git's CA bundle for the clone, so the file must hold the CA certificate(s) that issued the forge's certificate: the root plus any intermediates the server does not send. (`GIT_SSL_CAPATH` is honoured too.)
+- `NODE_EXTRA_CA_CERTS` covers preset fetches, Renovate lookups and the request that opens a pull request.
 - Every other inherited `GIT_*` variable is dropped before the clone. `GIT_SSL_NO_VERIFY` is ignored; verification cannot be switched off.
 
 ## Upgrading

@@ -9,7 +9,7 @@ import { selectToken } from "../lib/hostTokens.js";
 import { z } from "zod";
 
 const SERVICE_DESCRIPTION =
-  "Report this service's state: whether the Renovate CLI and config validator are available (with versions), the git version, the platform and clone host repositories are fetched from, whether an allowlist and an auth token are set, and which tokens are present (names only, never values). Pass an optional `repo` to check that it is a valid name and on the allowlist; `allowed` does not mean the service's token can read it. Add `probe: true` to ask the host whether it can (one `git ls-remote`, no clone); without it nothing is fetched. Useful when other tools fail or a repository cannot be fetched.";
+  "Report this service's state: whether the Renovate CLI and config validator are available (with versions), the git version, the platform and clone host repositories are fetched from, whether an allowlist and an auth token are set, whether it can open pull requests, and which tokens are present (names only, never values). Pass an optional `repo` to check that it is a valid name and on the allowlist; `allowed` does not mean the service's token can read it. Add `probe: true` to ask the host whether it can (one `git ls-remote`, no clone); without it nothing is fetched. Useful when other tools fail or a repository cannot be fetched.";
 
 const binary = (b: BinaryStatus) => ({ found: b.found, ...(b.version ? { version: b.version } : {}) });
 
@@ -69,6 +69,7 @@ async function serviceReport(service: ServiceRuntime, input: ServiceInput, signa
     cloneHost,
     allowlistSet: config.allowedRepos.length > 0,
     authRequired: config.authToken !== undefined,
+    pullRequests: config.write !== undefined,
     tokensPresent: platformContext.tokensPresent,
     hostTokens: platformContext.hostTokens,
     ...(repo ? { repo } : {}),

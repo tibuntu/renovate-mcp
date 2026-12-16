@@ -14,7 +14,6 @@ Smaller items surfaced during recent work that haven't been scheduled yet:
 
 Deferred from the 3.0.0 service-mode release:
 
-- **Open a PR/MR from `write_config`.** A separate, optional write-scoped token would register `write_config` in service mode; read-only deployments would still hold nothing that can push. See [#547](https://github.com/tibuntu/renovate-mcp/issues/547).
 - **Large dry-run reports.** Reports are inline only, so one beyond a client's response limit cannot be returned. Options are server-side report handles with expiry, or pagination. See [#548](https://github.com/tibuntu/renovate-mcp/issues/548).
 - **Remote-platform dry runs.** `dry_run` runs `platform=local` on the fetched copy, so branch verdicts such as `pending` or `needs-approval` are unavailable. This needs the allowlist applied to Renovate's own repository argument. See [#549](https://github.com/tibuntu/renovate-mcp/issues/549).
 - **Per-user authorization.** Everyone who can reach the service sees what the shared token sees. Per-user login against the platform would be needed once the token must see more than its callers. See [#550](https://github.com/tibuntu/renovate-mcp/issues/550).
