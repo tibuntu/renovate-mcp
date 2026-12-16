@@ -16,9 +16,16 @@ name: Publish
 # to `npm publish`; the loser 403s ("cannot publish over previously published
 # versions"), producing a spurious CI-failure email on every release.
 # The concurrency group below only stops two publish runs racing in parallel;
-# a racing second run would still 403, so this warning still applies. A later
-# re-dispatch (e.g. after the image job failed) skips `npm publish` when the
-# version is already on npm, see the "Skip if already published" step.
+# a racing second run would still 403, so this warning still applies.
+#
+# Recovering a failed release:
+# - `publish` failed after npm published (e.g. the MCP Registry step):
+#   re-dispatch with the tag. "Skip if already published" skips `npm publish`
+#   and the registry step runs again.
+# - `image` or `chart-followup` failed: `gh run rerun <run-id> --failed` on
+#   the original run. Do not re-dispatch: the pinned mcp-publisher rejects a
+#   version the registry already has ("cannot publish duplicate version"), so
+#   `publish` would fail after its retries and skip `image` again.
 on:
   workflow_dispatch:
     inputs:
