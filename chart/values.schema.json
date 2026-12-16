@@ -5,7 +5,7 @@
   "additionalProperties": false,
   "required": [
     "image", "imagePullSecrets", "replicaCount", "config", "existingSecret",
-    "extraEnv", "resources", "tmp", "service", "ingress", "networkPolicy",
+    "extraEnv", "extraVolumes", "extraVolumeMounts", "resources", "tmp", "service", "ingress", "networkPolicy",
     "podAnnotations", "podLabels", "nodeSelector", "tolerations", "affinity"
   ],
   "properties": {
@@ -46,6 +46,8 @@
     },
     "existingSecret": { "type": "string" },
     "extraEnv": { "type": "array", "items": { "type": "object" } },
+    "extraVolumes": { "type": "array", "items": { "type": "object" } },
+    "extraVolumeMounts": { "type": "array", "items": { "type": "object" } },
     "resources": { "type": "object" },
     "tmp": {
       "type": "object",
