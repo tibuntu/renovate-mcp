@@ -10,6 +10,8 @@ on:
       - "manifests/**"
       - "scripts/render-manifests.sh"
       - "scripts/test-chart.sh"
+      - "scripts/bump-chart-app-version.sh"
+      - "scripts/test-bump-chart.sh"
       - ".github/workflows/helm.yaml"
   pull_request:
     paths:
@@ -17,6 +19,8 @@ on:
       - "manifests/**"
       - "scripts/render-manifests.sh"
       - "scripts/test-chart.sh"
+      - "scripts/bump-chart-app-version.sh"
+      - "scripts/test-bump-chart.sh"
       - ".github/workflows/helm.yaml"
   workflow_dispatch:
 
@@ -68,6 +72,9 @@ jobs:
 
       - name: Lint and test the chart
         run: scripts/test-chart.sh
+
+      - name: Test the appVersion bump script
+        run: scripts/test-bump-chart.sh
 
       # git status --porcelain, not git diff: a new chart template renders a new,
       # *untracked* manifest, which git diff does not see at all.
