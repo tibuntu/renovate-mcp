@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { chmod, lstat, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fetchRepo, gitVersionError, refNameError, repoNameError, type FetchResult } from "../../src/lib/repoFetch.js";
+import { fetchRepo, gitVersionError, probeRepo, refNameError, repoNameError, type FetchResult } from "../../src/lib/repoFetch.js";
 import type { ServiceRuntime } from "../../src/lib/serverMode.js";
 import { makeFixtureHost, testRuntime } from "../helpers/gitFixture.js";
 
@@ -212,5 +212,40 @@ describe("fetchRepo", () => {
     const res = err(await fetchRepo(rt, { repo: "acme/app" }));
     expect(res.error).toContain("Failed to run `git`");
     expect(await leftovers()).toEqual([]);
+  });
+
+  describe("probeRepo", () => {
+    it("answers readable for a repo the clone would get, and leaves nothing behind", async () => {
+      expect(await probeRepo(rt, "acme/app")).toEqual({ readable: true });
+      expect(await readdir(testTmp)).toEqual([]);
+    });
+
+    it("answers with the fetch error for a missing repo and an empty one", async () => {
+      for (const repo of ["acme/missing", "acme/empty"]) {
+        expect(await probeRepo(rt, repo)).toEqual({ readable: false, error: err(await fetchRepo(rt, { repo })).error });
+      }
+    });
+
+    it("does not answer, and spawns no git, for a bad name or a repo off the allowlist", async () => {
+      process.env.RENOVATE_MCP_GIT_BIN = "/nonexistent/git";
+      expect(await probeRepo(rt, "acme/../x")).toEqual({ error: expect.stringContaining("owner/repo") });
+      expect(await probeRepo(rt, "other/app")).toEqual({ error: expect.stringContaining("not on this service's allowlist") });
+    });
+
+    it("does not answer when all fetch slots are taken, and frees its own slot", async () => {
+      const one = testRuntime(host.baseUrl, ["acme/*"], { maxConcurrentFetches: 1 });
+      const hold = one.fetches.tryAcquire()!;
+      expect(await probeRepo(one, "acme/app")).toEqual({
+        error: "Service is busy: 1 repository fetches are already in flight. Retry shortly.",
+      });
+      hold();
+      expect(await probeRepo(one, "acme/app")).toEqual({ readable: true });
+      expect(one.fetches.tryAcquire()).not.toBeNull();
+    });
+
+    it("does not answer when git is missing", async () => {
+      process.env.RENOVATE_MCP_GIT_BIN = "/nonexistent/git";
+      expect(await probeRepo(rt, "acme/app")).toEqual({ error: expect.stringContaining("Failed to run `git`") });
+    });
   });
 });

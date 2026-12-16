@@ -27,6 +27,7 @@ import { repoAllowed } from "./serviceConfig.js";
  */
 
 export const FETCH_TIMEOUT_MS = 120_000;
+export const PROBE_TIMEOUT_MS = 30_000;
 
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
 
@@ -128,6 +129,58 @@ async function overCaps(dir: string, maxFiles: number, maxBytes: number): Promis
   return false;
 }
 
+const notAllowed = (repo: string) =>
+  `\`${repo}\` is not on this service's allowlist. The operator sets it with RENOVATE_MCP_ALLOWED_REPOS.`;
+
+const busy = (max: number) => `Service is busy: ${max} repository fetches are already in flight. Retry shortly.`;
+
+// One message for every failed clone or probe, so a caller cannot tell which repos or refs exist.
+const notFetched = (repo: string, ref?: string) =>
+  `Could not fetch \`${repo}\`${ref === undefined ? "" : ` at \`${ref}\``}: the repository or ref does not exist, or this service's token cannot read it.`;
+
+const cloneToken = (config: ServiceRuntime["config"]) =>
+  selectToken(`${config.cloneBaseUrl}/`, config.platform, process.env, { githubComToken: false }).token;
+
+/** `readable` is absent when the probe could not answer (not allowed, busy, timed out, cancelled, no git). */
+export type ProbeResult = { readable: true } | { readable: false; error: string } | { readable?: undefined; error: string };
+
+/**
+ * Whether `fetchRepo` would get `repo`'s default branch, without cloning: one
+ * `git ls-remote` for HEAD, behind the same name and allowlist checks, with
+ * the same token, environment and fetch slot. Writes nothing.
+ */
+export async function probeRepo(
+  service: ServiceRuntime,
+  repo: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<ProbeResult> {
+  const { config } = service;
+  const nameError = repoNameError(repo);
+  if (nameError) return { error: nameError };
+  if (!repoAllowed(config.allowedRepos, repo)) return { error: notAllowed(repo) };
+  const release = service.fetches.tryAcquire();
+  if (!release) return { error: busy(service.fetches.max) };
+  const token = cloneToken(config);
+  try {
+    // --exit-code: a repository without HEAD (empty) exits 2, as its clone would fail.
+    const result = await run(gitBin(), ["ls-remote", "--exit-code", "--", `${config.cloneBaseUrl}/${repo}.git`, "HEAD"], {
+      env: cloneEnv(config.cloneBaseUrl, config.platform, token),
+      timeoutMs: PROBE_TIMEOUT_MS,
+      signal: options.signal,
+    });
+    if (result.exitCode === 0) return { readable: true };
+    // git's stderr can name hosts and paths: log it, never return it.
+    logError(`git ls-remote of ${repo} failed (exit ${result.exitCode})`, createScrubber(token ? [token] : [])(result.stderr));
+    return { readable: false, error: notFetched(repo) };
+  } catch (err) {
+    if (err instanceof CommandTimeoutError) return { error: `Probing \`${repo}\` timed out after ${PROBE_TIMEOUT_MS / 1000} s.` };
+    if (err instanceof CommandAbortedError) return { error: `Probing \`${repo}\` was cancelled.` };
+    return { error: formatMissingBinaryError("git", err as Error) };
+  } finally {
+    release();
+  }
+}
+
 export async function fetchRepo(
   service: ServiceRuntime,
   input: { repo: string; ref?: string },
@@ -137,19 +190,9 @@ export async function fetchRepo(
   const { config } = service;
   const nameError = repoNameError(repo) ?? (ref === undefined ? null : refNameError(ref));
   if (nameError) return { ok: false, error: nameError };
-  if (!repoAllowed(config.allowedRepos, repo)) {
-    return {
-      ok: false,
-      error: `\`${repo}\` is not on this service's allowlist. The operator sets it with RENOVATE_MCP_ALLOWED_REPOS.`,
-    };
-  }
+  if (!repoAllowed(config.allowedRepos, repo)) return { ok: false, error: notAllowed(repo) };
   const release = service.fetches.tryAcquire();
-  if (!release) {
-    return {
-      ok: false,
-      error: `Service is busy: ${service.fetches.max} repository fetches are already in flight. Retry shortly.`,
-    };
-  }
+  if (!release) return { ok: false, error: busy(service.fetches.max) };
 
   let parent: string | undefined;
   const remove = async () => {
@@ -162,9 +205,7 @@ export async function fetchRepo(
     return { ok: false, error };
   };
 
-  // One message for every failed clone, so a caller cannot probe which repos or refs exist.
-  const notFetched = `Could not fetch \`${repo}\`${ref === undefined ? "" : ` at \`${ref}\``}: the repository or ref does not exist, or this service's token cannot read it.`;
-  const token = selectToken(`${config.cloneBaseUrl}/`, config.platform, process.env, { githubComToken: false }).token;
+  const token = cloneToken(config);
   try {
     const created = await fs.mkdtemp(path.join(tmpdir(), "renovate-mcp-fetch-")); // mode 0700
     trackTemp(created);
@@ -206,12 +247,12 @@ export async function fetchRepo(
     if (result.exitCode !== 0) {
       // git's stderr can name hosts, paths and ref lists: log it, never return it.
       logError(`git clone of ${repo} failed (exit ${result.exitCode})`, createScrubber(token ? [token] : [])(result.stderr));
-      return await fail(notFetched);
+      return await fail(notFetched(repo, ref));
     }
     // An empty repository clones with exit 0 and leaves only `.git`.
     if ((await fs.readdir(dir)).every((n) => n === ".git")) {
       logError(`git clone of ${repo} produced no commit (empty repository)`);
-      return await fail(notFetched);
+      return await fail(notFetched(repo, ref));
     }
     const maxFiles = options.limits?.maxFiles ?? REPO_COPY_MAX_FILES;
     const maxBytes = options.limits?.maxBytes ?? REPO_COPY_MAX_BYTES;
@@ -225,6 +266,6 @@ export async function fetchRepo(
     // mkdtemp/realpath/walk failures: nothing of git's in here, but keep the temp dir from leaking.
     release();
     logError(`fetch of ${repo} failed`, err);
-    return await fail(notFetched);
+    return await fail(notFetched(repo, ref));
   }
 }
