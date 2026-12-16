@@ -73,7 +73,8 @@ export type UnevaluatableReason =
   | "missing-input-field"
   | "needs-merge-confidence-api"
   | "jsonata-may-reference-computed-fields"
-  | "matcher-error";
+  | "matcher-error"
+  | "unexpanded-nested-extends";
 
 export interface MatcherFinding {
   /** Friendly `match*` key. */
@@ -204,9 +205,44 @@ export async function analyzePackageRules(
 ): Promise<PackageRulesAnalysis> {
   const warnings = detectLegacyKeys(packageRules);
 
+  // A rule that still carries `extends` holds presets the resolver could not
+  // expand, so its matchers are incomplete: Renovate would have merged the
+  // preset's matchers in first. It is never evaluated (a matcher-less rule
+  // would match everything) and never contributes to the merged config.
+  const incomplete = new Set(
+    packageRules.flatMap((rule, i) => ("extends" in rule ? [i] : [])),
+  );
+  if (incomplete.size > 0) {
+    warnings.push(
+      `${incomplete.size} packageRule(s) still carry nested \`extends\` that could not be expanded (rule ${[...incomplete].slice(0, 5).join(", ")}${incomplete.size > 5 ? ", …" : ""}); they are reported as unevaluatable and left out of the merged config. Resolve the presets (externalPresets: true, or see resolve_config) or run dry_run.`,
+    );
+  }
+  const evaluated = incomplete.size === 0
+    ? { rules: packageRules, back: packageRules.map((_, i) => i) }
+    : {
+        rules: packageRules.filter((_, i) => !incomplete.has(i)),
+        back: packageRules.flatMap((_, i) => (incomplete.has(i) ? [] : [i])),
+      };
+  const withIncomplete = (ctx: ContextAnalysis): ContextAnalysis => {
+    if (incomplete.size === 0) return ctx;
+    const rules: RuleAnalysis[] = packageRules.map((rule, index) => ({
+      index,
+      rule,
+      matched: false,
+      matchedBy: [],
+      decidedBy: [],
+      unevaluatable: [{ matcher: "extends", requiredFields: [], reason: "unexpanded-nested-extends" }],
+    }));
+    for (const r of ctx.rules) {
+      const index = evaluated.back[r.index]!;
+      rules[index] = { ...r, index };
+    }
+    return { ...ctx, rules };
+  };
+
   let workerResults: PerContextResult[];
   try {
-    workerResults = await runApplyPackageRules(packageRules, contexts, options);
+    workerResults = await runApplyPackageRules(evaluated.rules, contexts, options);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     warnings.push(
@@ -218,7 +254,7 @@ export async function analyzePackageRules(
     return {
       matchQuality: "preview",
       warnings,
-      contexts: contexts.map((ctx) => previewContext(packageRules, ctx)),
+      contexts: contexts.map((ctx) => withIncomplete(previewContext(evaluated.rules, ctx))),
     };
   }
 
@@ -227,14 +263,18 @@ export async function analyzePackageRules(
     return {
       mergedConfig: res.mergedConfig,
       rules: res.rules.map((ruleResult, index) =>
-        classifyRule(ruleResult, packageRules[index] ?? {}, index, supplied),
+        classifyRule(ruleResult, evaluated.rules[index] ?? {}, index, supplied),
       ),
       ...(res.rendered ? { rendered: res.rendered } : {}),
       ...(res.renderError ? { renderError: res.renderError } : {}),
     };
   });
 
-  return { matchQuality: "faithful", warnings, contexts: analysed };
+  return {
+    matchQuality: incomplete.size === 0 ? "faithful" : "preview",
+    warnings,
+    contexts: analysed.map(withIncomplete),
+  };
 }
 
 function classifyRule(

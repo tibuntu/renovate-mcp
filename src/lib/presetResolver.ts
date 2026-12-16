@@ -3,6 +3,7 @@ import { fetchExternalPreset, type FetchResult } from "./externalPresetFetcher.j
 import { HOSTED_PLATFORMS, type HostedPlatform } from "./gitRemote.js";
 import { homeScope } from "./hostTokens.js";
 import { runMerge } from "./mergeWorker.js";
+import { materializeNestedSteps, NESTED_STEPS_KEY } from "./nestedSteps.js";
 import { isRecord } from "./util.js";
 
 export interface UnresolvedPreset {
@@ -41,14 +42,15 @@ export const OWN_SOURCE = "<own>";
 /** `PresetWarning.preset` of the aggregated nested-`extends` notice. */
 const NESTED_EXTENDS_SOURCE = "<nested-extends>";
 
+/** Keys Renovate's resolver never descends into (opaque payloads, not config). */
+export const UNRESOLVED_KEYS = ["content", "onboardingConfig"];
+
 /**
  * Paths of every object below the root that carries an `extends` key
  * (`packageRules[0].extends`, `lockFileMaintenance.extends`). The root's own
  * `extends` is never reported; the `extends` value itself is not descended.
+ * After expansion only nested presets that could not be resolved are left.
  */
-/** Keys Renovate's resolver never descends into (opaque payloads, not config). */
-export const UNRESOLVED_KEYS = ["content", "onboardingConfig"];
-
 export function findNestedExtends(value: unknown, path = ""): string[] {
   if (Array.isArray(value)) {
     return value.flatMap((v, i) => findNestedExtends(v, `${path}[${i}]`));
@@ -58,6 +60,8 @@ export function findNestedExtends(value: unknown, path = ""): string[] {
     const here = path ? `${path}.${k}` : k;
     if (UNRESOLVED_KEYS.includes(k)) return [];
     if (k === "extends") return path ? [here] : [];
+    // A folded nested object: its steps all describe the object at `path`.
+    if (k === NESTED_STEPS_KEY && Array.isArray(v)) return v.flatMap((c) => findNestedExtends(c, path));
     return findNestedExtends(v, here);
   });
 }
@@ -197,6 +201,14 @@ interface ExpandContext extends CollectResult {
   cache: Map<string, Promise<FetchResult>>;
   /** Preset keys on the current expansion path, for cycle detection. */
   stack: string[];
+  /** Unresolved records already left on a deeper nested object's `extends`. */
+  claimedUnresolved: Set<UnresolvedPreset>;
+  /**
+   * > 0 while expanding an object below the root. Presets resolved there are
+   * folded in but not listed in `presetsResolved` (config:recommended alone
+   * expands over a thousand monorepo / packages presets inside packageRules).
+   */
+  nestedDepth: number;
 }
 
 /**
@@ -228,7 +240,7 @@ export async function resolveConfig(
     // to the in-process approximate merge so a previously-offline-instant tool
     // never hard-fails — and signal the reduced fidelity via mergeQuality.
     const resolved = configs.reduce<Record<string, unknown>>(
-      (acc, c) => mergeConfig(acc, c),
+      (acc, c) => mergeConfig(acc, materializeApproximate(c)),
       {},
     );
     warnings.push({
@@ -275,6 +287,8 @@ export async function collectMergeSteps(
     platform: scope.platform,
     fetchImpl: options.fetchImpl,
     cache: new Map(),
+    claimedUnresolved: new Set(),
+    nestedDepth: 0,
   };
 
   await collectSteps(config, null, [], [], ctx);
@@ -284,7 +298,7 @@ export async function collectMergeSteps(
   if (nested.length > 0) {
     ctx.warnings.push({
       preset: NESTED_EXTENDS_SOURCE,
-      message: `${nested.length} nested \`extends\` left unexpanded (e.g. ${nested.slice(0, 3).join(", ")}). Renovate expands \`extends\` inside packageRules, lockFileMaintenance and other objects; this tool shows them verbatim, so the settings they would pull in are missing here. Run dry_run for full fidelity.`,
+      message: `${nested.length} nested \`extends\` could not be expanded (e.g. ${nested.slice(0, 3).join(", ")}). Renovate expands \`extends\` inside packageRules, lockFileMaintenance and other objects; the presets listed there could not be resolved (see presetsUnresolved), so the settings they would pull in are missing and the unresolved entries are left in place. Run dry_run for full fidelity.`,
     });
   }
   const { steps, presetsResolved, presetsUnresolved, warnings } = ctx;
@@ -337,7 +351,7 @@ async function collectSteps(
           preset: entry,
           message: `Preset "${entry}" was removed in Renovate and is ignored (it resolves to nothing); remove it from \`extends\` (migrate_config does this).`,
         });
-        ctx.presetsResolved.push(entry);
+        if (ctx.nestedDepth === 0) ctx.presetsResolved.push(entry);
         continue;
       }
       const renamedTo = redirect.kind === "renamed" ? redirect.target : null;
@@ -392,7 +406,7 @@ async function collectSteps(
         ctx,
       );
       ctx.stack.pop();
-      ctx.presetsResolved.push(entry);
+      if (ctx.nestedDepth === 0) ctx.presetsResolved.push(entry);
     }
   }
 
@@ -400,14 +414,82 @@ async function collectSteps(
   // own-key sets so a single-preset config stays a single step (no worker).
   // Renovate's resolveConfigPresets deletes `ignorePresets` at every level,
   // the root included.
-  const { extends: _drop, ignorePresets: _ignored, ...ownKeys } = input;
-  if (Object.keys(ownKeys).length > 0) {
+  const { extends: _drop, ignorePresets: _ignored, ...rest } = input;
+  if (Object.keys(rest).length > 0) {
+    // Renovate's resolveConfigPresets then resolves every child object (and
+    // every object in an array) the same way, with this node's ignore list and
+    // expansion path.
+    const ownKeys: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(rest)) {
+      ownKeys[key] = await expandNested(key, value, ignorePresets, ctx);
+    }
     ctx.steps.push({
       label: ownerName ?? OWN_SOURCE,
       via: [...viaChain],
       config: ownKeys,
     });
   }
+}
+
+async function expandNested(
+  key: string,
+  value: unknown,
+  ignorePresets: string[],
+  ctx: ExpandContext,
+): Promise<unknown> {
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (const element of value) {
+      out.push(isRecord(element) ? await expandNestedObject(element, ignorePresets, ctx) : element);
+    }
+    return out;
+  }
+  if (isRecord(value) && !UNRESOLVED_KEYS.includes(key)) {
+    return expandNestedObject(value, ignorePresets, ctx);
+  }
+  return value;
+}
+
+/**
+ * Expand an object below the root like Renovate does: its presets left to
+ * right, then its own keys, each with nested objects expanded. Returns the
+ * object itself when it has no `extends`, the single step when there is only
+ * one (`mergeChildConfig({}, c)` is `c`), and otherwise a `NESTED_STEPS_KEY`
+ * marker the merge folds. Presets that could not be resolved stay in
+ * `extends`, so callers can tell the object is incomplete.
+ */
+async function expandNestedObject(
+  obj: Record<string, unknown>,
+  ignorePresets: string[],
+  ctx: ExpandContext,
+): Promise<Record<string, unknown>> {
+  if (!("extends" in obj)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) out[k] = await expandNested(k, v, ignorePresets, ctx);
+    return out;
+  }
+
+  const outerSteps = ctx.steps;
+  const unresolvedBefore = ctx.presetsUnresolved.length;
+  const innerSteps: MergeStep[] = [];
+  ctx.steps = innerSteps;
+  ctx.nestedDepth += 1;
+  try {
+    await collectSteps(obj, null, [], ignorePresets, ctx);
+  } finally {
+    ctx.steps = outerSteps;
+    ctx.nestedDepth -= 1;
+  }
+  const configs = innerSteps.map((s) => s.config);
+  const leftover = ctx.presetsUnresolved
+    .slice(unresolvedBefore)
+    .filter((u) => !ctx.claimedUnresolved.has(u));
+  for (const u of leftover) ctx.claimedUnresolved.add(u);
+  if (leftover.length > 0) configs.push({ extends: leftover.map((u) => u.preset) });
+
+  if (configs.length === 0) return {};
+  if (configs.length === 1) return configs[0]!;
+  return { [NESTED_STEPS_KEY]: configs };
 }
 
 type RemovedRedirect =
@@ -763,6 +845,13 @@ function applyArgsInner(
     return out;
   }
   return value;
+}
+
+/** Fold nested-extends markers with the approximate merge (worker-unavailable fallback). */
+export function materializeApproximate(config: Record<string, unknown>): Record<string, unknown> {
+  return materializeNestedSteps(config, (list) =>
+    list.reduce<Record<string, unknown>>((acc, c) => mergeConfig(acc, c), {}),
+  ) as Record<string, unknown>;
 }
 
 /**

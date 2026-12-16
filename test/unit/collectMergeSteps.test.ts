@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { collectMergeSteps, findNestedExtends, OWN_SOURCE } from "../../src/lib/presetResolver.js";
+import { NESTED_STEPS_KEY } from "../../src/lib/nestedSteps.js";
 
 /**
  * collectMergeSteps is the shared expansion core: it flattens the preset tree
@@ -203,18 +204,73 @@ describe("collectMergeSteps — nested extends", () => {
     ).toEqual(["packageRules[1].extends", "lockFileMaintenance.extends"]);
   });
 
-  it("warns once for a hand-written packageRules[].extends with no presets", async () => {
-    const { warnings } = await collectMergeSteps({
+  it("expands a hand-written packageRules[].extends in place, preset before own keys", async () => {
+    const { steps, warnings, presetsResolved } = await collectMergeSteps({
       packageRules: [{ matchPackageNames: ["x"], extends: ["schedule:weekly"] }],
+    });
+    expect(nested(warnings)).toHaveLength(0);
+    // Nested presets are folded in, not listed.
+    expect(presetsResolved).toEqual([]);
+    const rule = (steps[0]!.config.packageRules as Record<string, unknown>[])[0]!;
+    expect(rule).toEqual({
+      [NESTED_STEPS_KEY]: [{ schedule: ["* 0-3 * * 1"] }, { matchPackageNames: ["x"] }],
+    });
+  });
+
+  it("folds a nested preset through a marker; a single step needs none", async () => {
+    const { steps } = await collectMergeSteps({
+      packageRules: [
+        { extends: ["packages:apollographql"], groupName: "Apollo" },
+        { extends: [], enabled: false },
+      ],
+      lockFileMaintenance: { extends: [] },
+    });
+    expect((steps[0]!.config.packageRules as unknown[])[1]).toEqual({ enabled: false });
+    const rule = (steps[0]!.config.packageRules as Record<string, unknown>[])[0]!;
+    expect(rule[NESTED_STEPS_KEY]).toEqual([
+      { matchSourceUrls: ["https://github.com/apollographql/**"] },
+      { groupName: "Apollo" },
+    ]);
+    // An empty nested `extends` is dropped, as Renovate deletes it.
+    expect(steps[0]!.config.lockFileMaintenance).toEqual({});
+  });
+
+  it("leaves an unresolvable nested preset in `extends` and warns once", async () => {
+    const { steps, warnings, presetsUnresolved } = await collectMergeSteps({
+      packageRules: [{ matchPackageNames: ["x"], extends: ["github>acme/presets", "schedule:weekly"] }],
     });
     const w = nested(warnings);
     expect(w).toHaveLength(1);
     expect(w[0]!.message).toContain("<own>: packageRules[0].extends");
+    expect(presetsUnresolved.map((p) => p.preset)).toEqual(["github>acme/presets"]);
+    const rule = (steps[0]!.config.packageRules as Record<string, unknown>[])[0]!;
+    expect(rule[NESTED_STEPS_KEY]).toEqual([
+      { schedule: ["* 0-3 * * 1"] },
+      { matchPackageNames: ["x"] },
+      { extends: ["github>acme/presets"] },
+    ]);
   });
 
-  it("warns exactly once for config:recommended", async () => {
-    const { warnings } = await collectMergeSteps({ extends: ["config:recommended"] });
-    expect(nested(warnings)).toHaveLength(1);
+  it("detects a cycle through a nested extends", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ packageRules: [{ extends: ["github>acme/loop"], enabled: false }] }), {
+        status: 200,
+      }),
+    );
+    const { presetsUnresolved } = await collectMergeSteps(
+      { extends: ["github>acme/loop"] },
+      { fetchExternal: true },
+    );
+    expect(presetsUnresolved).toHaveLength(1);
+    expect(presetsUnresolved[0]!.reason).toMatch(/^Cycle detected/);
+  });
+
+  it("expands every nested extends in config:recommended", async () => {
+    const { steps, warnings } = await collectMergeSteps({ extends: ["config:recommended"] });
+    expect(nested(warnings)).toHaveLength(0);
+    const rules = steps.flatMap((s) => (s.config.packageRules as Record<string, unknown>[]) ?? []);
+    expect(rules.length).toBeGreaterThan(100);
+    expect(rules.filter((r) => "extends" in r)).toEqual([]);
   });
 
   it("does not warn when nothing is nested", async () => {

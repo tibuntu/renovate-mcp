@@ -1,3 +1,4 @@
+import { hasNestedSteps } from "./nestedSteps.js";
 import { DEFAULT_WORKER_TIMEOUT_MS, runRenovateWorker } from "./renovateWorker.js";
 
 /**
@@ -12,7 +13,9 @@ import { DEFAULT_WORKER_TIMEOUT_MS, runRenovateWorker } from "./renovateWorker.j
  * imports `renovate`.
  *
  * Sequences of length <= 1 are folded in-process (nothing to merge), so the
- * common no-extends / single-preset cases never spawn a worker.
+ * common no-extends / single-preset cases never spawn a worker — unless the
+ * config carries a nested-extends marker (`NESTED_STEPS_KEY`), which only the
+ * worker can fold.
  */
 
 export interface MergeResult {
@@ -56,7 +59,7 @@ export async function runMerge(
   if (configs.length === 0) {
     return options.withSteps ? { merged: {}, snapshots: [] } : { merged: {} };
   }
-  if (configs.length === 1) {
+  if (configs.length === 1 && !hasNestedSteps(configs[0])) {
     const only = structuredClone(configs[0]!);
     return options.withSteps
       ? { merged: only, snapshots: [structuredClone(only)] }
