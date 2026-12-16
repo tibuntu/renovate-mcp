@@ -35,7 +35,7 @@
           "type": "string",
           "enum": ["github", "gitlab", "gitea", "forgejo", "bitbucket"]
         },
-        "endpoint": { "type": "string" },
+        "endpoint": { "type": "string", "pattern": "^(https://.+)?$" },
         "allowedRepos": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "allowedHosts": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "allowedOrigins": { "type": "array", "items": { "type": "string", "minLength": 1 } },
