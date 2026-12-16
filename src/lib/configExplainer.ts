@@ -1,5 +1,6 @@
 import {
   collectMergeSteps,
+  materializeApproximate,
   type MergeQuality,
   type MergeStep,
   type PresetWarning,
@@ -97,7 +98,7 @@ export async function explainConfig(
     let acc: AnnotatedObject = {};
     for (const step of steps) {
       const annotated = annotateValue(
-        step.config,
+        materializeApproximate(step.config),
         step.label,
         step.via,
       ) as AnnotatedObject;

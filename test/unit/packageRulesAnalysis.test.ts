@@ -359,3 +359,55 @@ describe("resolvePackageRules", () => {
     ]);
   });
 });
+
+describe("analyzePackageRules — rules with an unexpanded nested extends", () => {
+  const rules = [
+    { matchPackageNames: ["left-pad"], automerge: true },
+    { extends: ["github>acme/presets:apollo"], groupName: "Apollo" },
+    { matchManagers: ["npm"], addLabels: ["npm"] },
+  ];
+
+  it("never matches them, keeps them out of the merged config and downgrades matchQuality", async () => {
+    const analysis = await analyzePackageRules(rules, [
+      { manager: "npm", depName: "left-pad", packageName: "left-pad" },
+    ]);
+    expect(analysis.matchQuality).toBe("preview");
+    const ctx = analysis.contexts[0]!;
+    expect(ctx.rules.map((r) => [r.index, r.matched])).toEqual([
+      [0, true],
+      [1, false],
+      [2, true],
+    ]);
+    expect(ctx.rules[1]!.unevaluatable).toEqual([
+      { matcher: "extends", requiredFields: [], reason: "unexpanded-nested-extends" },
+    ]);
+    expect(ctx.mergedConfig.groupName).toBeUndefined();
+    expect(ctx.mergedConfig.addLabels).toEqual(["npm"]);
+    expect(analysis.warnings.some((w) => w.includes("nested `extends`"))).toBe(true);
+  });
+
+  it("does the same on the preview fallback", async () => {
+    vi.stubEnv("RENOVATE_MCP_PACKAGE_RULES_WORKER_ENTRY", "/nonexistent/worker.js");
+    try {
+      const analysis = await analyzePackageRules(rules, [{ manager: "npm", packageName: "left-pad" }]);
+      expect(analysis.matchQuality).toBe("preview");
+      expect(analysis.contexts[0]!.rules.map((r) => r.matched)).toEqual([true, false, true]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("resolvePackageRules — nested extends", () => {
+  it("expands a packageRules[].extends so the preset's matchers apply", async () => {
+    const { packageRules, warnings } = await resolvePackageRules(
+      { packageRules: [{ extends: ["packages:apollographql"], groupName: "Apollo GraphQL packages" }] },
+      {},
+    );
+    expect(packageRules).toEqual([
+      { matchSourceUrls: ["https://github.com/apollographql/**"], groupName: "Apollo GraphQL packages" },
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+});

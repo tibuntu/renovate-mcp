@@ -240,6 +240,61 @@ describe("test_package_rules", () => {
   });
 });
 
+describe("test_package_rules — nested extends", () => {
+  const apollo = {
+    configContent: {
+      packageRules: [{ extends: ["packages:apollographql"], groupName: "Apollo GraphQL packages" }],
+    },
+    manager: "npm",
+    datasource: "npm",
+    depName: "left-pad",
+    packageName: "left-pad",
+  };
+
+  it("does not match a rule whose matchers come from a nested extends the dependency fails", async () => {
+    session = await startServer({});
+    const body = JSON.parse((await call(apollo)).content[0]!.text) as Body;
+    expect(body.matchQuality).toBe("faithful");
+    expect(body.matchedRuleCount).toBe(0);
+    expect(body.unevaluatable).toEqual([
+      expect.objectContaining({ ruleIndex: 0, matcher: "matchSourceUrls", reason: "missing-input-field" }),
+    ]);
+    expect(body.effectiveConfig.groupName).toBeUndefined();
+    expect(body.warnings.some((w) => w.includes("nested `extends`"))).toBe(false);
+  });
+
+  it("matches it once the dependency satisfies the expanded matcher", async () => {
+    session = await startServer({});
+    const body = JSON.parse(
+      (await call({ ...apollo, sourceUrl: "https://github.com/apollographql/apollo-client" })).content[0]!.text,
+    ) as Body;
+    expect(body.matchedRuleCount).toBe(1);
+    expect(body.matchedRules[0]!.matchedBy).toEqual(["matchSourceUrls"]);
+    expect(body.rendered?.groupName).toBe("Apollo GraphQL packages");
+  });
+
+  it("gives a plain npm dependency no monorepo group under config:recommended", async () => {
+    session = await startServer({});
+    const result = await call({
+      configContent: { extends: ["config:recommended"] },
+      manager: "npm",
+      datasource: "npm",
+      depName: "renovate",
+      packageName: "renovate",
+      depType: "dependencies",
+    });
+    const body = JSON.parse(result.content[0]!.text) as Body;
+    expect(body.matchQuality).toBe("faithful");
+    expect(body.ruleCount).toBeGreaterThan(100);
+    expect(body.effectiveConfig.groupName).toBeUndefined();
+    // Before the fix this rendered as renovate/apollo-graphql-packages.
+    expect(body.rendered?.branchName).toMatch(/^renovate\/renovate-/);
+    for (const m of body.matchedRules) {
+      expect(Object.keys(m.contributedConfig ?? {}).filter((k) => k.startsWith("group"))).toEqual([]);
+    }
+  });
+});
+
 describe("test_package_rules — deprecated matcher keys", () => {
   it("warns about every deprecated matcher key PackageRulesMigration rewrites", async () => {
     session = await startServer({});
