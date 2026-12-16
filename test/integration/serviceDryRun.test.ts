@@ -119,7 +119,8 @@ describe("service dry_run", () => {
     expect(summary.logTail).toContain("cache <renovate-cache>/repository/x.json home <home>/.npmrc");
     expect(summary.logTail).toContain("tmp <tmp>/renovate real <tmp>/x bin renovate");
     expect(summary.logTail).toContain("template /tmpl/foo kept");
-    const all = JSON.stringify(r);
+    // The kept probe contains "/tmp", which is tmpdir() on Linux: drop it before the leak check.
+    const all = JSON.stringify(r).replace("/tmpl/foo", "");
     expect(all).not.toMatch(LEAK);
     for (const p of [CACHE_DIR, homedir(), tmpdir(), realpathSync(tmpdir()), baseEnv.RENOVATE_BIN!]) {
       expect(all).not.toContain(p);
