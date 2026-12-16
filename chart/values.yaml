@@ -8,7 +8,8 @@ image:
 # Secrets for pulling the image from a private registry.
 imagePullSecrets: []
 
-# More than one replica is not supported by the service's in-memory run limits.
+# The service is stateless, so replicas need no sticky routing. The concurrency
+# caps (config.maxConcurrentRuns / maxConcurrentFetches) apply per replica.
 replicaCount: 1
 
 config:
