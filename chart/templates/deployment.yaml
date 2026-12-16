@@ -1,0 +1,118 @@
+{{- if not (or .Values.existingSecret .Values.config.allowUnauthenticated) }}
+{{- fail "Set existingSecret (holding RENOVATE_MCP_AUTH_TOKEN and the platform token) or config.allowUnauthenticated=true." }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "renovate-mcp.fullname" . }}
+  labels:
+    {{- include "renovate-mcp.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "renovate-mcp.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "renovate-mcp.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "renovate-mcp.fullname" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: renovate-mcp
+          image: {{ include "renovate-mcp.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: RENOVATE_MCP_PORT
+              value: "8080"
+            - name: RENOVATE_PLATFORM
+              value: {{ .Values.config.platform | quote }}
+            {{- with .Values.config.endpoint }}
+            - name: RENOVATE_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            - name: RENOVATE_MCP_ALLOWED_REPOS
+              value: {{ .Values.config.allowedRepos | toJson | squote }}
+            {{- with .Values.config.allowedHosts }}
+            - name: RENOVATE_MCP_ALLOWED_HOSTS
+              value: {{ . | toJson | squote }}
+            {{- end }}
+            {{- with .Values.config.allowedOrigins }}
+            - name: RENOVATE_MCP_ALLOWED_ORIGINS
+              value: {{ . | toJson | squote }}
+            {{- end }}
+            {{- if .Values.config.allowUnauthenticated }}
+            - name: RENOVATE_MCP_ALLOW_UNAUTHENTICATED
+              value: "true"
+            {{- end }}
+            - name: RENOVATE_MCP_MAX_CONCURRENT_RUNS
+              value: {{ .Values.config.maxConcurrentRuns | quote }}
+            - name: RENOVATE_MCP_MAX_CONCURRENT_FETCHES
+              value: {{ .Values.config.maxConcurrentFetches | quote }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.existingSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ . }}
+          {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmp.sizeLimit }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

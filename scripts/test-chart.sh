@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Chart checks: render with helm template and assert on the output.
+# Run from anywhere; reused by CI.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+render() { helm template renovate-mcp chart --namespace renovate-mcp "$@"; }
+has() { grep -qF -- "$2" <<<"$1" || { echo "missing: $2"; exit 1; }; }
+lacks() { if grep -qF -- "$2" <<<"$1"; then echo "unexpected: $2"; exit 1; fi; }
+rejects() { if render "$@" >/dev/null 2>&1; then echo "accepted invalid values: $*"; exit 1; fi; }
+
+base=(--set config.platform=github --set existingSecret=renovate-mcp)
+helm lint chart "${base[@]}"
+out=$(render "${base[@]}")
+has "$out" 'image: "ghcr.io/tibuntu/renovate-mcp:3.0.0"'
+has "$out" 'name: RENOVATE_PLATFORM'
+has "$out" 'value: "github"'
+has "$out" 'name: RENOVATE_MCP_ALLOWED_REPOS'
+has "$out" "value: '[]'"
+has "$out" 'name: RENOVATE_MCP_MAX_CONCURRENT_RUNS'
+# secretRef specifically (metadata.name is also renovate-mcp)
+grep -A1 'secretRef:' <<<"$out" | grep -qF 'name: renovate-mcp' || { echo "missing: envFrom secretRef renovate-mcp"; exit 1; }
+has "$out" 'path: /healthz'
+has "$out" 'path: /readyz'
+has "$out" 'readOnlyRootFilesystem: true'
+has "$out" 'runAsNonRoot: true'
+has "$out" 'allowPrivilegeEscalation: false'
+has "$out" 'type: RuntimeDefault'
+has "$out" 'automountServiceAccountToken: false'
+has "$out" 'sizeLimit: 2Gi'
+lacks "$out" 'RENOVATE_MCP_ALLOW_UNAUTHENTICATED'
+lacks "$out" 'RENOVATE_ENDPOINT'
+lacks "$out" 'kind: Ingress'
+lacks "$out" 'kind: NetworkPolicy'
+
+out=$(render --set config.platform=gitlab --set config.allowUnauthenticated=true \
+  --set config.endpoint=https://gitlab.example.com/api/v4/ \
+  --set-json 'config.allowedRepos=["acme/*","null","123"]' \
+  --set-json 'config.allowedHosts=["mcp.example.com"]' --set image.tag=3.1.0)
+has "$out" 'image: "ghcr.io/tibuntu/renovate-mcp:3.1.0"'
+has "$out" 'name: RENOVATE_MCP_ALLOW_UNAUTHENTICATED'
+has "$out" 'name: RENOVATE_ENDPOINT'
+has "$out" "value: '[\"acme/*\",\"null\",\"123\"]'"
+has "$out" "value: '[\"mcp.example.com\"]'"
+lacks "$out" 'secretRef'
+
+rejects                                                    # config.platform missing
+rejects --set config.platform=bogus --set existingSecret=x
+rejects --set config.platform=github                       # neither secret nor allowUnauthenticated
+rejects "${base[@]}" --set config.token=abc                # unknown key
+rejects "${base[@]}" --set bogus=1
+rejects "${base[@]}" --set config.allowedRepos=null
+rejects "${base[@]}" --set config=null
+rejects "${base[@]}" --set config.maxConcurrentRuns=0
+rejects "${base[@]}" --set replicaCount=0
+echo "chart checks passed"

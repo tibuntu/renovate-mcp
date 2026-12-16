@@ -1,0 +1,8 @@
+renovate-mcp is reachable in the cluster at:
+
+  http://{{ include "renovate-mcp.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}/mcp
+
+An empty config.allowedRepos means no repository can be fetched. List the
+repositories (or patterns like "acme/*") that may be used.
+
+See docs/deployment.md in https://github.com/tibuntu/renovate-mcp for details.

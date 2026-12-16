@@ -1,0 +1,74 @@
+image:
+  # Image repository.
+  repository: ghcr.io/tibuntu/renovate-mcp
+  # Image tag. Empty uses the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Secrets for pulling the image from a private registry.
+imagePullSecrets: []
+
+# More than one replica is not supported by the service's in-memory run limits.
+replicaCount: 1
+
+config:
+  # Forge Renovate talks to (RENOVATE_PLATFORM). Required, no default:
+  # github | gitlab | gitea | forgejo | bitbucket
+  # platform: github
+
+  # API endpoint of a self-hosted forge (RENOVATE_ENDPOINT). Empty = the
+  # platform's public default.
+  endpoint: ""
+  # Repositories that may be fetched (RENOVATE_MCP_ALLOWED_REPOS), as
+  # patterns like "acme/*". Empty means nothing can be fetched.
+  allowedRepos: []
+  # Host header values the service accepts (RENOVATE_MCP_ALLOWED_HOSTS),
+  # e.g. ["mcp.example.com"]. Empty = the service default.
+  allowedHosts: []
+  # Origin header values the service accepts (RENOVATE_MCP_ALLOWED_ORIGINS).
+  # Empty = the service default.
+  allowedOrigins: []
+  # Serve without a bearer token (RENOVATE_MCP_ALLOW_UNAUTHENTICATED=true).
+  # Required when existingSecret is empty; only do this behind other access
+  # control.
+  allowUnauthenticated: false
+  # Concurrent dry runs (RENOVATE_MCP_MAX_CONCURRENT_RUNS).
+  maxConcurrentRuns: 2
+  # Concurrent repository fetches (RENOVATE_MCP_MAX_CONCURRENT_FETCHES).
+  maxConcurrentFetches: 4
+
+# Name of an existing Secret, loaded with envFrom. It holds
+# RENOVATE_MCP_AUTH_TOKEN and the platform token (RENOVATE_TOKEN,
+# GITHUB_TOKEN, ...). The chart never takes a token as a value.
+existingSecret: ""
+
+# Extra container env entries (name/value or valueFrom), rendered last.
+extraEnv: []
+
+# Container resource requests and limits.
+resources: {}
+
+# Scratch space mounted at /tmp (the root filesystem is read-only).
+tmp:
+  sizeLimit: 2Gi
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  tls: []
+
+networkPolicy:
+  enabled: false
+  extraEgress: []
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
