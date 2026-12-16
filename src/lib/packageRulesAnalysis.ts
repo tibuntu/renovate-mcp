@@ -4,6 +4,7 @@ import {
   type RenderedNames,
   type RunPackageRulesOptions,
 } from "./packageRulesWorker.js";
+import { DEPRECATED_PACKAGE_RULE_KEYS } from "../data/migrations.generated.js";
 import { resolveConfig, type ResolveOptions } from "./presetResolver.js";
 import { isRecord } from "./util.js";
 
@@ -115,14 +116,8 @@ export interface PackageRulesAnalysis {
   warnings: string[];
 }
 
-const LEGACY_MATCHER_KEYS = [
-  "matchPackagePatterns",
-  "matchPackagePrefixes",
-  "excludePackagePatterns",
-  "excludePackagePrefixes",
-  "matchPaths",
-  "paths",
-] as const;
+/** Every matcher key Renovate's PackageRulesMigration rewrites (generated snapshot). */
+const LEGACY_MATCHER_KEYS = DEPRECATED_PACKAGE_RULE_KEYS.map((e) => e.oldKey);
 
 /** Field names the caller actually supplied (present and not undefined). */
 export function suppliedFieldsOf(context: Record<string, unknown>): Set<string> {

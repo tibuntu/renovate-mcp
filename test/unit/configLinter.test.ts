@@ -1589,3 +1589,35 @@ describe("lintConfig", () => {
     });
   });
 });
+
+describe("deprecated-key inside packageRules (PackageRulesMigration keys)", () => {
+  const deprecated = (config: unknown) =>
+    lintConfig(config).filter((f) => f.ruleId === "deprecated-key");
+
+  it("flags renamed and folded matcher keys", () => {
+    const findings = deprecated({
+      packageRules: [
+        { paths: ["a/**"], matchPackagePrefixes: ["@foo/"], excludePackageNames: ["bar"], enabled: false },
+        { matchPackagePatterns: ["foo("], enabled: false },
+      ],
+    });
+    expect(findings.map((f) => [f.path, f.suggestion])).toEqual([
+      ["packageRules[0].paths", "matchFileNames"],
+      ["packageRules[0].matchPackagePrefixes", "matchPackageNames"],
+      ["packageRules[0].excludePackageNames", "matchPackageNames"],
+      ["packageRules[1].matchPackagePatterns", "matchPackageNames"],
+    ]);
+    expect(findings[2]!.message).toContain("folds its values into 'matchPackageNames'");
+    expect(findings[0]!.message).toContain("renames it to 'matchFileNames'");
+  });
+
+  it("does not flag packageRules-only keys at the top level", () => {
+    expect(deprecated({ paths: ["a"] })).toEqual([]);
+  });
+
+  it("never suggests a deprecated matcher as a rename target", () => {
+    const [finding] = deprecated({ excludedPackageNames: ["x"] });
+    expect(finding).toBeDefined();
+    expect(finding!.suggestion).toBeUndefined();
+  });
+});

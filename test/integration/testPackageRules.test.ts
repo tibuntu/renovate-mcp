@@ -239,3 +239,18 @@ describe("test_package_rules", () => {
     expect(session.instructions).toContain("test_package_rules");
   });
 });
+
+describe("test_package_rules — deprecated matcher keys", () => {
+  it("warns about every deprecated matcher key PackageRulesMigration rewrites", async () => {
+    session = await startServer({});
+    const body = JSON.parse(
+      (
+        await call({
+          configContent: { packageRules: [{ excludePackageNames: ["bar"], enabled: false }] },
+          packageName: "bar",
+        })
+      ).content[0]!.text,
+    ) as Body;
+    expect(body.warnings.some((w) => w.includes("`excludePackageNames`"))).toBe(true);
+  });
+});

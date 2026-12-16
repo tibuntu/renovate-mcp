@@ -8,6 +8,8 @@ export interface DeprecatedKeyEntry {
   readonly oldKey: string;
   /** Current key that replaces it — plain renames only; custom migrations omit it. */
   readonly newKey?: string;
+  /** packageRules only: matcher the values are folded into, rewritten (`!x`, `/x/`, `x{/,}**`). */
+  readonly mergedInto?: string;
 }
 
 /**
@@ -99,8 +101,7 @@ export const DEPRECATED_KEYS: readonly DeprecatedKeyEntry[] = Object.freeze([
     "newKey": "hostRules"
   },
   {
-    "oldKey": "excludedPackageNames",
-    "newKey": "excludePackageNames"
+    "oldKey": "excludedPackageNames"
   },
   {
     "oldKey": "exposeEnv",
@@ -237,5 +238,113 @@ export const DEPRECATED_KEYS: readonly DeprecatedKeyEntry[] = Object.freeze([
   },
   {
     "oldKey": "versionStrategy"
+  }
+]);
+
+/**
+ * Matcher keys Renovate's `PackageRulesMigration` rewrites inside each
+ * `packageRules` entry, found by probing the migration: plain renames carry
+ * `newKey`, folds into another matcher carry `mergedInto`.
+ */
+export const DEPRECATED_PACKAGE_RULE_KEYS: readonly DeprecatedKeyEntry[] = Object.freeze([
+  {
+    "oldKey": "baseBranchList",
+    "newKey": "matchBaseBranches"
+  },
+  {
+    "oldKey": "datasources",
+    "newKey": "matchDatasources"
+  },
+  {
+    "oldKey": "depTypeList",
+    "newKey": "matchDepTypes"
+  },
+  {
+    "oldKey": "excludeDepNames",
+    "mergedInto": "matchDepNames"
+  },
+  {
+    "oldKey": "excludeDepPatterns",
+    "mergedInto": "matchDepNames"
+  },
+  {
+    "oldKey": "excludeDepPrefixes",
+    "mergedInto": "matchDepNames"
+  },
+  {
+    "oldKey": "excludePackageNames",
+    "mergedInto": "matchPackageNames"
+  },
+  {
+    "oldKey": "excludePackagePatterns",
+    "mergedInto": "matchPackageNames"
+  },
+  {
+    "oldKey": "excludePackagePrefixes",
+    "mergedInto": "matchPackageNames"
+  },
+  {
+    "oldKey": "excludeRepositories",
+    "mergedInto": "matchRepositories"
+  },
+  {
+    "oldKey": "languages",
+    "newKey": "matchCategories"
+  },
+  {
+    "oldKey": "managers",
+    "newKey": "matchManagers"
+  },
+  {
+    "oldKey": "matchDepPatterns",
+    "mergedInto": "matchDepNames"
+  },
+  {
+    "oldKey": "matchDepPrefixes",
+    "mergedInto": "matchDepNames"
+  },
+  {
+    "oldKey": "matchFiles",
+    "newKey": "matchFileNames"
+  },
+  {
+    "oldKey": "matchLanguages",
+    "newKey": "matchCategories"
+  },
+  {
+    "oldKey": "matchPackagePatterns",
+    "mergedInto": "matchPackageNames"
+  },
+  {
+    "oldKey": "matchPackagePrefixes",
+    "mergedInto": "matchPackageNames"
+  },
+  {
+    "oldKey": "matchPaths",
+    "newKey": "matchFileNames"
+  },
+  {
+    "oldKey": "matchSourceUrlPrefixes",
+    "mergedInto": "matchSourceUrls"
+  },
+  {
+    "oldKey": "packageNames",
+    "newKey": "matchPackageNames"
+  },
+  {
+    "oldKey": "packagePatterns",
+    "mergedInto": "matchPackageNames"
+  },
+  {
+    "oldKey": "paths",
+    "newKey": "matchFileNames"
+  },
+  {
+    "oldKey": "sourceUrlPrefixes",
+    "mergedInto": "matchSourceUrls"
+  },
+  {
+    "oldKey": "updateTypes",
+    "newKey": "matchUpdateTypes"
   }
 ]);

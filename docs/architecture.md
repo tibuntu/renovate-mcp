@@ -69,7 +69,7 @@ All config writes go through `src/lib/configWriter.ts`, the single place that co
 
 - `src/data/presets.generated.ts` — built-in preset catalogue, plus Renovate's removed/renamed preset map (`REMOVED_PRESETS`)
 - `src/data/managers.generated.ts` — valid manager-name list for `lint_config`'s `matchManagers-unknown-name` rule, and for the `renovate://managers` resource
-- `src/data/migrations.generated.ts` — deprecated-key rename map for `lint_config`'s `deprecated-key` rule
+- `src/data/migrations.generated.ts` — deprecated keys for `lint_config`'s `deprecated-key` rule: the top-level rename map, plus the `packageRules` matcher keys Renovate's `PackageRulesMigration` rewrites (found by probing the migration; `test_package_rules` warns on the same list)
 - `src/data/options.generated.ts` — config option definitions (name, type, default, `allowedValues`, `globalOnly`, etc.) for the `renovate://options` / `renovate://option/{name}` resources
 - `src/data/datasources.generated.ts` — valid datasource ids for `lint_config`'s `matchDatasources-unknown-name` rule, the ids without release-timestamp support for its `release-age-without-timestamp` rule, and for the `renovate://datasources` resource
 
