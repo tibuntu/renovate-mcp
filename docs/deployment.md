@@ -66,3 +66,174 @@ claude mcp add --transport http renovate https://renovate-mcp.example.com/mcp --
 ```
 
 Hosted chat connectors (OAuth, browser CORS) are out of scope for v3. They work only where the operator makes the deployment reachable without a header, behind their own network controls.
+
+## Container image
+
+- Image: `ghcr.io/tibuntu/renovate-mcp`. Tags per release: `X.Y.Z`, `X.Y`, `X` and `latest`. A floating tag never moves backwards (publishing `2.9.1` after `3.0.0` does not move `latest`). Pin `X.Y.Z` in production.
+- Architectures: `linux/amd64` and `linux/arm64`.
+- Runs as the non-root user `1000:1000`. The root filesystem can be read-only; give it a writable `/tmp` (`HOME` is `/tmp`, and the fetched copies and Renovate's cache live there). Any other UID works too.
+- The entrypoint is `tini -- renovate-mcp serve`, listening on `RENOVATE_MCP_PORT` (default `8080`). The image contains `git` and the bundled Renovate.
+- Verify provenance: `gh attestation verify oci://ghcr.io/tibuntu/renovate-mcp:<tag> --owner tibuntu`.
+
+## Docker and Compose
+
+```bash
+docker run --rm --read-only --tmpfs /tmp -p 8080:8080 \
+  -e RENOVATE_PLATFORM=github \
+  -e RENOVATE_MCP_AUTH_TOKEN="$RENOVATE_MCP_AUTH_TOKEN" \
+  -e RENOVATE_MCP_ALLOWED_REPOS='["acme/*"]' \
+  -e GITHUB_TOKEN="$GITHUB_TOKEN" \
+  ghcr.io/tibuntu/renovate-mcp:3
+```
+
+The two token variables come from your shell here. `GITHUB_TOKEN` is the platform token for `RENOVATE_PLATFORM=github`; use `GITLAB_TOKEN` and so on for the others (see the token variables in the [environment contract](#environment-contract)). Without `RENOVATE_MCP_ALLOWED_REPOS` the service starts but refuses every repository.
+
+The same as a Compose service. `renovate-mcp.env` is a file you create next to it that holds `RENOVATE_MCP_AUTH_TOKEN=...` and `GITHUB_TOKEN=...`; keep it out of version control.
+
+```yaml
+services:
+  renovate-mcp:
+    image: ghcr.io/tibuntu/renovate-mcp:3
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "8080:8080"
+    environment:
+      RENOVATE_PLATFORM: github
+      RENOVATE_MCP_ALLOWED_REPOS: '["acme/*"]'
+    env_file:
+      - renovate-mcp.env
+```
+
+## Helm chart
+
+The chart takes no token as a value. Put the tokens in a Secret and name it:
+
+```bash
+kubectl create secret generic renovate-mcp \
+  --from-literal=RENOVATE_MCP_AUTH_TOKEN="$RENOVATE_MCP_AUTH_TOKEN" \
+  --from-literal=GITHUB_TOKEN="$GITHUB_TOKEN"
+
+helm install renovate-mcp oci://ghcr.io/tibuntu/charts/renovate-mcp --version <chart version> \
+  --set config.platform=github \
+  --set existingSecret=renovate-mcp \
+  --set-json 'config.allowedRepos=["acme/*"]'
+```
+
+The chart version is independent of the app version. `appVersion` in the chart is the default image tag; `image.tag` overrides it. The chart versions and what changed are in [`chart/CHANGELOG.md`](../chart/CHANGELOG.md).
+
+The chart fails to render without `config.platform`, and the pod refuses to start with neither a bearer token in the Secret nor `config.allowUnauthenticated=true`.
+
+| Value | Default | Meaning |
+|---|---|---|
+| `image.repository` / `image.tag` / `image.pullPolicy` | `ghcr.io/tibuntu/renovate-mcp` / chart `appVersion` / `IfNotPresent` | Image to run. |
+| `imagePullSecrets` | `[]` | Pull secrets for a private registry. |
+| `replicaCount` | `1` | Replicas. The service is stateless; the concurrency caps apply per replica. |
+| `config.platform` | required | `RENOVATE_PLATFORM`: github, gitlab, gitea, forgejo or bitbucket. |
+| `config.endpoint` | `""` | `RENOVATE_ENDPOINT` for a self-hosted platform (`https://`). |
+| `config.allowedRepos` | `[]` | `RENOVATE_MCP_ALLOWED_REPOS` patterns. Empty means nothing can be fetched. |
+| `config.allowedHosts` | `[]` | `RENOVATE_MCP_ALLOWED_HOSTS`. Set it when the service is exposed. |
+| `config.allowedOrigins` | `[]` | `RENOVATE_MCP_ALLOWED_ORIGINS`. |
+| `config.allowUnauthenticated` | `false` | `RENOVATE_MCP_ALLOW_UNAUTHENTICATED`. Only behind other access control. |
+| `config.maxConcurrentRuns` | `2` | `RENOVATE_MCP_MAX_CONCURRENT_RUNS`. |
+| `config.maxConcurrentFetches` | `4` | `RENOVATE_MCP_MAX_CONCURRENT_FETCHES`. |
+| `existingSecret` | `""` | Secret loaded with `envFrom`: the bearer token and the platform token. |
+| `extraEnv` | `[]` | Extra container env entries, rendered last (see [Proxies and private CAs](#proxies-and-private-cas)). |
+| `resources` | `{}` | Requests and limits. |
+| `tmp.sizeLimit` | `2Gi` | Size of the `/tmp` volume. |
+| `service.type` / `service.port` | `ClusterIP` / `8080` | Service. |
+| `ingress.enabled` / `className` / `annotations` / `hosts` / `tls` | off | See [Ingress and timeouts](#ingress-and-timeouts). |
+| `networkPolicy.enabled` / `extraEgress` | off / `[]` | See [Network policy](#network-policy). |
+| `podAnnotations`, `podLabels`, `nodeSelector`, `tolerations`, `affinity` | empty | Pod placement and metadata. |
+
+## Plain manifests
+
+`manifests/` holds the chart rendered with defaults (a Deployment, a Service and a ServiceAccount). Do not apply it unchanged: it names placeholders and a Secret that does not exist. Edit `manifests/deployment.yaml` first:
+
+1. `RENOVATE_PLATFORM`: set your platform (the file says `github`).
+2. `RENOVATE_MCP_ALLOWED_REPOS`: the file has `'[]'`, which allows no repository. Set a JSON array such as `'["acme/*"]'`.
+3. The Secret name under `envFrom` (`renovate-mcp`): keep it or change it to yours.
+
+Create that Secret in the target namespace before you apply, with the bearer token and the platform token (the `kubectl create secret generic renovate-mcp ...` command from the previous section). Without it the pod cannot start. Without `RENOVATE_MCP_AUTH_TOKEN` in it the service exits 1 with the startup refusal, since the manifest does not set `RENOVATE_MCP_ALLOW_UNAUTHENTICATED`.
+
+```bash
+kubectl apply -f manifests/
+```
+
+The manifests have no Ingress or NetworkPolicy; use the chart for those, or write your own from the sections below. `manifests/` is generated from the chart by `scripts/render-manifests.sh`; do not edit it in a fork you want to keep in sync.
+
+## Ingress and timeouts
+
+- A `dry_run` can take up to 15 minutes (`timeoutMs` is capped at 15 minutes). Set the proxy read timeout to at least that. Most ingress controllers cut an idle response after 60 s by default, which kills a long `dry_run` mid-run. For ingress-nginx:
+
+  ```yaml
+  ingress:
+    enabled: true
+    className: nginx
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "900"
+      nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    hosts:
+      - host: mcp.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: mcp-example-com-tls
+        hosts: [mcp.example.com]
+  config:
+    allowedHosts: ["mcp.example.com"]
+  ```
+
+- Responses can stream (SSE: `dry_run` progress notifications), so response buffering must be off on every hop.
+- TLS terminates at the ingress. The service speaks plain HTTP. Set `config.allowedHosts` to the public host name.
+- Probes use `/healthz` and `/readyz`, which need no bearer token.
+
+## Network policy
+
+`networkPolicy.enabled=true` renders an egress-only policy for the pods. It allows DNS and the public internet, and denies private ranges, link-local addresses (cloud metadata endpoints) and CGNAT ranges. It sets no ingress rules.
+
+Enable it. A repository's config can make Renovate fetch arbitrary registry URLs from inside the service, and the cluster network is the thing you do not want it to reach. A platform on a private address (a self-hosted GitLab on `10.20.0.5`, say) is also blocked, so allow it with `extraEgress`, verbatim NetworkPolicy egress rules:
+
+```yaml
+networkPolicy:
+  enabled: true
+  extraEgress:
+    - to:
+        - ipBlock:
+            cidr: 10.20.0.5/32
+      ports:
+        - port: 443
+```
+
+A NetworkPolicy needs a CNI that enforces it. The same applies to an internal package registry or a proxy on a private address.
+
+## Proxies and private CAs
+
+Behind an egress proxy or a TLS-inspecting firewall, set the variables through `extraEnv` and mount the CA certificate yourself. The chart has no volume value for it, so use a patch or your own manifest for the mount; `extraEnv` only carries the variables:
+
+```yaml
+extraEnv:
+  - name: HTTPS_PROXY
+    value: http://proxy.corp.example:3128
+  - name: NO_PROXY
+    value: .cluster.local,.svc,10.0.0.0/8
+  - name: NODE_EXTRA_CA_CERTS
+    value: /etc/ssl/corp/ca.pem
+  - name: GIT_SSL_CAINFO
+    value: /etc/ssl/corp/ca.pem
+```
+
+- `HTTPS_PROXY` / `NO_PROXY`: for the Renovate lookups and the clone.
+- `NODE_EXTRA_CA_CERTS`: adds the CA for Node (registry lookups, API calls).
+- `GIT_SSL_CAINFO`: the CA bundle for `git clone`. The file must be readable by UID 1000.
+- Mount the certificate from a ConfigMap or Secret at the path you named. The root filesystem is read-only, so mount it read-only under a path that is not `/tmp`.
+
+With a proxy set, also check that the platform host is reachable through it, or add it to `NO_PROXY` when it is not.
+
+## Upgrading
+
+- **Stdio users, 3.0.0.** One thing changes: `renovate-mcp` now exits 1 with a usage line (`Usage: renovate-mcp [serve]`) when started with an argument other than `serve`. Earlier versions ignored arguments. Everything else about stdio is unchanged.
+- **Image.** Move the tag. With the chart, upgrade the chart (its `appVersion` follows the image) or set `image.tag`. With plain manifests, change the image line. The service is stateless, so a rolling restart loses nothing but in-flight calls.
+- **Chart.** Chart upgrades follow [`chart/CHANGELOG.md`](../chart/CHANGELOG.md); read the entries between your version and the new one before you upgrade.

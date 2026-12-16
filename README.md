@@ -5,7 +5,7 @@
 [![Node ^24.22.3 || ^26.13.1](https://img.shields.io/node/v/renovate-mcp.svg)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
-An MCP server for designing [Renovate](https://github.com/renovatebot/renovate) configurations interactively. Point it at a local repo and let an LLM help you read, validate, preview, and save `renovate.json`.
+An MCP server for designing [Renovate](https://github.com/renovatebot/renovate) configurations interactively. Point it at a local repo (or, as a [shared service](#run-as-a-shared-service), a repository on your platform) and let an LLM help you read, validate, preview, and save `renovate.json`.
 
 ## Quick start
 
@@ -164,6 +164,17 @@ claude mcp add renovate -s user -e GITHUB_COM_TOKEN=ghp_xxx -- renovate-mcp
 - **Installer script** — `curl -fsSL https://raw.githubusercontent.com/tibuntu/renovate-mcp/main/install.sh | bash` runs steps 1 and 2 interactively: it checks Node, asks for the mode when run in a terminal (global install by default; `--npx` or `RENOVATE_MCP_GLOBAL=0` picks npx without asking), verifies the server with an MCP `initialize` handshake, and registers it via `claude mcp add` when the Claude Code CLI is on PATH. Flags (after `bash -s --`): `--global`, `--npx`, `--no-mcp-add`, `--mcp-scope=user|project|local`, `--version=X.Y.Z`; also accepted as env vars (`RENOVATE_MCP_GLOBAL=1` or `0`, `RENOVATE_MCP_NO_MCP_ADD=1`, `RENOVATE_MCP_VERSION=…`).
 - **From source** — clone, run `npm install && npm run build`, and point your client at `node /absolute/path/to/renovate-mcp/dist/index.js`.
 
+## Run as a shared service
+
+`renovate-mcp serve` runs the same server as a shared HTTP service for a team. A platform team deploys it once, holding the shared credentials; developers connect their assistant to it and name a repository (`owner/repo`) instead of installing anything or holding tokens. It is read-only: tools run on a throwaway copy of the repository, and `write_config` is not offered.
+
+```bash
+docker run --rm --read-only --tmpfs /tmp -p 8080:8080 -e RENOVATE_PLATFORM=github -e RENOVATE_MCP_AUTH_TOKEN="$RENOVATE_MCP_AUTH_TOKEN" -e RENOVATE_MCP_ALLOWED_REPOS='["acme/*"]' -e GITHUB_TOKEN="$GITHUB_TOKEN" ghcr.io/tibuntu/renovate-mcp:3
+helm install renovate-mcp oci://ghcr.io/tibuntu/charts/renovate-mcp --version <chart version> --set config.platform=github --set existingSecret=renovate-mcp --set-json 'config.allowedRepos=["acme/*"]'
+```
+
+Compose, the plain manifests, ingress timeouts, network policy and proxies are in [`docs/deployment.md`](docs/deployment.md). Trust model in one sentence: whoever can reach the service sees what its shared token sees, so use a read-only token scoped to what every caller may see; the repository allowlist is a second line and does not bound preset fetches.
+
 ## Platform setup
 
 For `dry_run` against a remote platform or `resolve_config` with `externalPresets: true`:
@@ -272,6 +283,7 @@ See [`docs/development.md`](docs/development.md) for snapshot-file mechanics, CI
 - [`docs/tools.md`](docs/tools.md) — full per-tool reference with all inputs, outputs, and edge cases.
 - [`docs/platform-setup.md`](docs/platform-setup.md) — per-platform env vars, worked example, `local>` presets, private-registry credentials.
 - [`docs/security.md`](docs/security.md) — token handling, env-var precedence, endpoint allowlist, redirect/body-cap policy, inline-secrets warning.
+- [`docs/deployment.md`](docs/deployment.md) — service mode: image, Docker/Compose, Helm chart, manifests, ingress, network policy, trust model.
 - [`docs/operations.md`](docs/operations.md) — timeouts, caps, large-report escape hatch, `ok` semantics, RE2 / nodeEnv handling, progress notifications.
 - [`docs/architecture.md`](docs/architecture.md) — shell-out vs import, worker isolation, round-trip writer, preset catalogue.
 - [`docs/development.md`](docs/development.md) — snapshot mechanics, CI matrix, weekly drift workflow, integration testing.
@@ -279,7 +291,8 @@ See [`docs/development.md`](docs/development.md) for snapshot-file mechanics, CI
 ## What this is NOT
 
 - **Not a log fetcher.** `logPath` reads a Renovate debug log you have already downloaded; fetching it from the Mend Developer Portal or a CI system stays outside this server.
-- **Not a Renovate replacement.** This server doesn't open PRs, run scheduled updates, or execute in CI — it's a design-time companion for a local `renovate.json`. Use the real Renovate for the actual dependency-update pipeline.
+- **Not a Renovate replacement.** This server doesn't open PRs, run scheduled updates, or execute in CI — it's a design-time companion for a `renovate.json`, either on your machine (stdio) or in a repository the shared service fetches read-only.
+- **The stdio server is local; the shared service is not a hosted product.** Over stdio it runs as your user on your files. `serve` is something you deploy and operate yourself, with no per-user identity or authorization and no hosted OAuth connectors. Use the real Renovate for the actual dependency-update pipeline.
 - **`resolve_config` merges faithfully.** Preset expansion runs offline against a committed snapshot, then folds with Renovate's real `mergeChildConfig` in a worker thread — `mergeQuality: "faithful"` (it falls back to an approximate in-process merge as `"preview"` only if the worker is unavailable). Nested `extends` (inside `packageRules`, `lockFileMaintenance` and other objects) are not expanded and are reported with a `<nested-extends>` warning. Template substitution still implements only positional `{{argN}}` placeholders — non-positional tokens and Handlebars helpers are flagged in `warnings` and pass through verbatim. For full config resolution (datasource lookups, etc.), run `dry_run`.
 - **`preview_custom_manager` is a subset of Renovate's custom managers.** It covers `customType: "regex"` (with `matchStringsStrategy` of `any` / `combination` / `recursive`) and `customType: "jsonata"` (with `fileFormat: "json" | "yaml" | "toml"`). File selection follows Renovate's `managerFilePatterns` semantics (globs or `/regex/`, entries unioned like Renovate's extract phase); the deprecated `fileMatch` is still accepted with a warning. Template substitution is `{{groupName}}` only — full Handlebars helpers/conditionals are not implemented. Other custom types (e.g. `html`) are out of scope. Use it for fast iteration; confirm with `dry_run`. Full coverage matrix in [`docs/tools.md#preview_custom_manager`](docs/tools.md#preview_custom_manager).
 - **`dry_run` still uses fake binaries in CI.** The bundled Renovate is available (it's a runtime dependency), and `validate_config` / `write_config` have real-validator integration tests (`test/integration/realValidator.test.ts`) exercising the actual bundled `renovate-config-validator` — but `dry_run` itself still runs per-PR against fake binaries via `RENOVATE_BIN` / `RENOVATE_CONFIG_VALIDATOR_BIN` env overrides, for determinism and speed. A separate weekly workflow re-runs the full suite against `renovate@latest` end-to-end. Run `dry_run` locally against a real config to validate behaviour.
