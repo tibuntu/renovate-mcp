@@ -172,7 +172,16 @@ export async function resolvePackageRules(
   const packageRules = Array.isArray(resolved.packageRules)
     ? resolved.packageRules.filter(isRecord)
     : [];
-  const out = warnings.map((w) => `${w.preset}: ${w.message}`);
+  // Unexpanded `{{…}}` templates (replacements:*, helpers:*) don't change which
+  // rules match, so one summary line replaces one warning per preset.
+  const isTemplateWarning = (w: { message: string }) => w.message.startsWith("Preset uses template");
+  const templated = [...new Set(warnings.filter(isTemplateWarning).map((w) => w.preset))];
+  const out = warnings.filter((w) => !isTemplateWarning(w)).map((w) => `${w.preset}: ${w.message}`);
+  if (templated.length > 0) {
+    out.push(
+      `${templated.length} preset(s) use \`{{…}}\` templates other than {{argN}} (e.g. ${templated.slice(0, 3).join(", ")}); they are left verbatim. This does not change which rules match, only how template values in the contributed config read.`,
+    );
+  }
   if (presetsUnresolved.length > 0) {
     out.push(
       `${presetsUnresolved.length} preset(s) could not be expanded, so preset-provided packageRules may be missing: ${presetsUnresolved

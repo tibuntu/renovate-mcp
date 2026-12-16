@@ -65,6 +65,12 @@ export function registerTestPackageRules(server: McpServer, mode: ServerMode = S
             .optional()
             .describe("The platform `local>` presets live on — same semantics as resolve_config (routes only; never moves a token)."),
         }),
+        verbose: z
+          .boolean()
+          .optional()
+          .describe(
+            "Per-rule `unmatchedRules` (with bodies) and `unevaluatable`. Default: grouped.",
+          ),
         // Synthetic dependency context. All optional; supply what you're testing.
         depName: optString("Dependency name (matchDepNames; static)."),
         packageName: optString("Fully-qualified package name (matchPackageNames; static)."),
@@ -94,7 +100,7 @@ export function registerTestPackageRules(server: McpServer, mode: ServerMode = S
     },
     async (input, extra) =>
       withConfigSource(mode, input, extra?.mcpReq.signal, async (src) => {
-      const { repoPath: _repoPath, repo: _repo, ref: _ref, configContent: _configContent, externalPresets, endpoint, platform, ...ctx } = input;
+      const { repoPath: _repoPath, repo: _repo, ref: _ref, configContent: _configContent, externalPresets, endpoint, platform, verbose, ...ctx } = input;
       const tokensError = hostTokensError(externalPresets);
       if (tokensError) return { isError: true, content: [{ type: "text", text: tokensError }] };
 
@@ -118,12 +124,14 @@ export function registerTestPackageRules(server: McpServer, mode: ServerMode = S
       const result = analysis.contexts[0] ?? { mergedConfig: {}, rules: [] };
 
       const matchedRules = result.rules.filter((r) => r.matched).map(toMatchedRule);
-      const unmatchedRules = result.rules
-        .filter((r) => !r.matched)
-        .map((r) => ({ index: r.index, rule: r.rule, decidedBy: r.decidedBy }));
-      const unevaluatable = result.rules.flatMap((r) =>
+      const unmatched = result.rules.filter((r) => !r.matched);
+      const unmatchedRules = verbose
+        ? unmatched.map((r) => ({ index: r.index, rule: r.rule, decidedBy: r.decidedBy }))
+        : groupUnmatched(unmatched);
+      const perRule = result.rules.flatMap((r) =>
         r.unevaluatable.map((u) => ({ ruleIndex: r.index, ...u })),
       );
+      const unevaluatable = verbose ? perRule : groupUnevaluatable(perRule);
 
       const effectiveConfig = { ...result.mergedConfig };
       delete effectiveConfig.packageRules;
@@ -152,6 +160,7 @@ export function registerTestPackageRules(server: McpServer, mode: ServerMode = S
         content: [
           {
             type: "text",
+            // Compact: a config:recommended run lists hundreds of rules.
             text: JSON.stringify(
               {
                 ...(src.path ? { path: src.path } : {}),
@@ -177,12 +186,48 @@ export function registerTestPackageRules(server: McpServer, mode: ServerMode = S
                   : {}),
                 warnings,
               },
-              null,
-              2,
             ),
           },
         ],
       };
       }),
   );
+}
+
+/**
+ * One entry per distinct `decidedBy` list, in first-seen order. An empty list
+ * groups the rules that failed only on matchers listed under `unevaluatable`.
+ */
+function groupUnmatched(rules: { index: number; decidedBy: string[] }[]) {
+  const groups = new Map<string, { decidedBy: string[]; ruleIndexes: number[] }>();
+  for (const { index, decidedBy } of rules) {
+    const key = decidedBy.join("\0");
+    let group = groups.get(key);
+    if (!group) {
+      group = { decidedBy, ruleIndexes: [] };
+      groups.set(key, group);
+    }
+    group.ruleIndexes.push(index);
+  }
+  return [...groups.values()];
+}
+
+/** One entry per matcher and reason, with every rule index it applies to. */
+function groupUnevaluatable(
+  entries: { ruleIndex: number; matcher: string; requiredFields: string[]; reason: string; error?: string }[],
+) {
+  const groups = new Map<
+    string,
+    { matcher: string; reason: string; requiredFields: string[]; ruleIndexes: number[]; error?: string }
+  >();
+  for (const { ruleIndex, matcher, requiredFields, reason, error } of entries) {
+    const key = `${matcher}\0${reason}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { matcher, reason, requiredFields, ruleIndexes: [], ...(error ? { error } : {}) };
+      groups.set(key, group);
+    }
+    group.ruleIndexes.push(ruleIndex);
+  }
+  return [...groups.values()];
 }
