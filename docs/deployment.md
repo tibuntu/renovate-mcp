@@ -214,7 +214,7 @@ A NetworkPolicy needs a CNI that enforces it. The same applies to an internal pa
 
 ## Proxies and private CAs
 
-Proxies: set `HTTPS_PROXY` and `NO_PROXY` through `extraEnv`. Git's HTTP transport and the Renovate child honour them directly. The server's own requests (preset fetches for `resolve_config` with `externalPresets`, and the `check_setup` endpoint probe) use Node's built-in `fetch`, which ignores them unless `NODE_USE_ENV_PROXY=1` is set too.
+Proxies: set `HTTPS_PROXY` and `NO_PROXY` through `extraEnv`. Git's HTTP transport and the Renovate child honour them directly. The server's own requests (preset fetches for `resolve_config` with `externalPresets`, and the `check_setup` endpoint probe) use Node's built-in `fetch`, which ignores them unless `NODE_USE_ENV_PROXY=1` is set too. List hostnames or domain suffixes (`.corp.example`) in `NO_PROXY`: only git honours CIDR ranges such as `10.0.0.0/8`; Node and Renovate match `NO_PROXY` entries against the hostname only, so a CIDR entry still sends those requests through the proxy.
 
 Private CA: mount the CA file with `extraVolumes` and `extraVolumeMounts`, then point the clone and Node at it through `extraEnv`:
 
@@ -231,7 +231,7 @@ extraEnv:
   - name: HTTPS_PROXY
     value: http://proxy.corp.example:3128
   - name: NO_PROXY
-    value: .cluster.local,.svc,10.0.0.0/8
+    value: .cluster.local,.svc,.corp.example
   - name: NODE_USE_ENV_PROXY
     value: "1"
   - name: GIT_SSL_CAINFO
