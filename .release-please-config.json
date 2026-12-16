@@ -4,6 +4,12 @@
       "release-type": "node",
       "include-component-in-tag": false,
       "changelog-path": "CHANGELOG.md",
+      "exclude-paths": [
+        "chart",
+        "manifests",
+        "scripts/render-manifests.sh",
+        "scripts/test-chart.sh"
+      ],
       "extra-files": [
         "src/lib/version.ts",
         "install.sh",
