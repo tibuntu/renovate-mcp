@@ -88,6 +88,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # Keep in step with publish.yml; Renovate bumps both together.
+      # renovate: datasource=npm depName=npm
+      NPM_VERSION: 12.2.3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -95,6 +99,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+
+      # Same npm as publish.yml: npm 12 blocks install scripts not approved in
+      # package.json's allowScripts, which Node's bundled npm 11 still runs.
+      - run: npm install -g npm@${{ env.NPM_VERSION }}
 
       - run: npm ci
 
