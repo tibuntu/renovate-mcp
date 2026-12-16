@@ -71,11 +71,16 @@ const TOKEN_USER: Record<HostedPlatform, string> = {
   forgejo: "oauth2",
 };
 
+// The operator's private-CA settings are the only inherited GIT_* that reach the clone.
+const KEPT_GIT_ENV = new Set(["GIT_SSL_CAINFO", "GIT_SSL_CAPATH"]);
+
 function cloneEnv(baseUrl: string, platform: HostedPlatform, token: string | undefined): NodeJS.ProcessEnv {
-  // Drop every inherited GIT_* (GIT_DIR, GIT_SSH_COMMAND, GIT_CONFIG_PARAMETERS, …):
+  // Drop every inherited GIT_* (GIT_DIR, GIT_SSH_COMMAND, GIT_CONFIG_PARAMETERS, …) except the
+  // operator's CA settings. GIT_SSL_NO_VERIFY is dropped with the rest, so verification cannot be
+  // switched off from the environment.
   // `run()` spreads process.env, and spawn skips undefined values.
   const env: NodeJS.ProcessEnv = {};
-  for (const k of Object.keys(process.env)) if (k.startsWith("GIT_")) env[k] = undefined;
+  for (const k of Object.keys(process.env)) if (k.startsWith("GIT_") && !KEPT_GIT_ENV.has(k)) env[k] = undefined;
   const config: Array<[string, string]> = [
     ["core.symlinks", "false"],
     ["core.hooksPath", "/dev/null"],

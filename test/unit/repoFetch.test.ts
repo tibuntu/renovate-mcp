@@ -144,6 +144,27 @@ describe("fetchRepo", () => {
     expect(await leftovers()).toEqual([]);
   });
 
+  it("passes the operator's CA settings to git and no other inherited GIT_* var", async () => {
+    const dump = path.join(testTmp, "dump.txt");
+    const fake = path.join(testTmp, "fake-git");
+    await writeFile(fake, `#!/bin/sh\n{ printf '%s\\n' "$@"; echo ---; env; } > '${dump}'\nexit 128\n`);
+    await chmod(fake, 0o755);
+    process.env.RENOVATE_MCP_GIT_BIN = fake;
+    process.env.GIT_SSL_CAINFO = "/etc/forge-ca/ca.pem";
+    process.env.GIT_SSL_CAPATH = "/etc/forge-ca";
+    process.env.GIT_SSL_NO_VERIFY = "1";
+    process.env.GIT_SSH_COMMAND = "/should/not/leak";
+    process.env.GIT_CONFIG_PARAMETERS = "'http.sslVerify=false'";
+    const res = err(await fetchRepo(testRuntime("https://github.com", ["acme/*"]), { repo: "acme/app" }));
+    const env = (await readFile(dump, "utf8")).split("\n---\n")[1] ?? "";
+    expect(env).toContain("GIT_SSL_CAINFO=/etc/forge-ca/ca.pem\n");
+    expect(env).toContain("GIT_SSL_CAPATH=/etc/forge-ca\n");
+    expect(env).not.toContain("GIT_SSL_NO_VERIFY=");
+    expect(env).not.toContain("GIT_SSH_COMMAND=");
+    expect(env).not.toContain("GIT_CONFIG_PARAMETERS=");
+    expect(res.error).not.toContain("/etc/forge-ca"); // the generic refusal never names a server path
+  });
+
   it("returns one message for a missing repo, a missing ref and an empty repo", async () => {
     const msgs = (
       await Promise.all([
