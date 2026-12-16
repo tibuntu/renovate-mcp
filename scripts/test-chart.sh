@@ -33,6 +33,7 @@ lacks "$out" 'RENOVATE_MCP_ALLOW_UNAUTHENTICATED'
 lacks "$out" 'RENOVATE_ENDPOINT'
 lacks "$out" 'kind: Ingress'
 lacks "$out" 'kind: NetworkPolicy'
+lacks "$out" 'forge-ca'
 
 out=$(render --set config.platform=gitlab --set config.allowUnauthenticated=true \
   --set config.endpoint=https://gitlab.example.com/api/v4/ \
@@ -73,4 +74,20 @@ has "$out" 'cidr: 0.0.0.0/0'
 for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10; do has "$out" "- $cidr"; done
 has "$out" 'port: 53'
 has "$out" 'cidr: 10.20.0.5/32'
+out=$(render "${base[@]}" \
+  --set-json 'extraVolumes=[{"name":"forge-ca","configMap":{"name":"forge-ca"}}]' \
+  --set-json 'extraVolumeMounts=[{"name":"forge-ca","mountPath":"/etc/forge-ca","readOnly":true}]' \
+  --set-json 'extraEnv=[{"name":"GIT_SSL_CAINFO","value":"/etc/forge-ca/ca.pem"}]')
+has "$out" 'mountPath: /etc/forge-ca'
+has "$out" 'configMap:'
+has "$out" 'name: forge-ca'
+has "$out" 'name: GIT_SSL_CAINFO'
+has "$out" 'mountPath: /tmp'
+has "$out" 'sizeLimit: 2Gi'
+out=$(render "${base[@]}" --set-json 'extraVolumes=[{"name":"only-volume","emptyDir":{}}]')
+has "$out" 'name: only-volume'
+has "$out" 'mountPath: /tmp'
+rejects "${base[@]}" --set extraVolumes=null
+rejects "${base[@]}" --set extraVolumeMounts=null
+rejects "${base[@]}" --set-json 'extraVolumes=["x"]'
 echo "chart checks passed"

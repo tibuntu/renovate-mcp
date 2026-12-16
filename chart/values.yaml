@@ -47,6 +47,24 @@ existingSecret: ""
 # Extra container env entries (name/value or valueFrom), rendered last.
 extraEnv: []
 
+# Extra volumes and container mounts, rendered verbatim. For a forge behind a
+# private CA, mount the CA file and point git and Node at it:
+#   extraVolumes:
+#     - name: forge-ca
+#       configMap:
+#         name: forge-ca
+#   extraVolumeMounts:
+#     - name: forge-ca
+#       mountPath: /etc/forge-ca
+#       readOnly: true
+#   extraEnv:
+#     - name: GIT_SSL_CAINFO        # the repository clone; replaces git's bundle
+#       value: /etc/forge-ca/ca.pem
+#     - name: NODE_EXTRA_CA_CERTS   # preset fetches and Renovate lookups
+#       value: /etc/forge-ca/ca.pem
+extraVolumes: []
+extraVolumeMounts: []
+
 # Container resource requests and limits.
 resources: {}
 
