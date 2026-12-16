@@ -12,7 +12,8 @@ rejects() { if render "$@" >/dev/null 2>&1; then echo "accepted invalid values: 
 base=(--set config.platform=github --set existingSecret=renovate-mcp)
 helm lint chart "${base[@]}"
 out=$(render "${base[@]}")
-has "$out" 'image: "ghcr.io/tibuntu/renovate-mcp:3.0.0"'
+app=$(grep -m1 '^appVersion:' chart/Chart.yaml | awk '{print $2}' | tr -d '"')
+has "$out" "image: \"ghcr.io/tibuntu/renovate-mcp:$app\""
 has "$out" 'name: RENOVATE_PLATFORM'
 has "$out" 'value: "github"'
 has "$out" 'name: RENOVATE_MCP_ALLOWED_REPOS'
