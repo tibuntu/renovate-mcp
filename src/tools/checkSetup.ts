@@ -36,6 +36,9 @@ async function repoReport(service: ServiceRuntime, { repo, probe }: ServiceInput
   if (probed.readable === false) {
     hints.push(`\`${repo}\` is on the allowlist but could not be read. ${tokenNote}`);
   }
+  if (probed.readable && probed.empty) {
+    hints.push(`\`${repo}\` is readable but has no commits: tools that fetch it will fail until it has one.`);
+  }
   return { name: repo, allowed: true, ...probed };
 }
 

@@ -81,8 +81,9 @@ A removed input is absent from the tool's schema, and a call that sends one anyw
 
 | `repo` | Meaning |
 |---|---|
-| `{ name, allowed: true, readable: true }` | A fetch of the default branch will work. |
-| `{ name, allowed: true, readable: false, error }` | The host refused or has no such repository, or the repository is empty. `error` is the message a fetch returns, which does not say which. |
+| `{ name, allowed: true, readable: true }` | The token can read the repository; a fetch of the default branch will work. |
+| `{ name, allowed: true, readable: true, empty: true }` | The token can read the repository, but it has no commits, so tools that fetch it still fail. A hint says so. |
+| `{ name, allowed: true, readable: false, error }` | The host refused or has no such repository. `error` is the message a fetch returns, which does not say which. |
 | `{ name, allowed: true, error }` | The probe could not answer: the service is busy, the probe timed out or was cancelled, or git could not be run. |
 
 A repository that is malformed or not allowed is never probed, and `probe` without `repo` only adds a hint. The probe checks the default branch, not a `ref`.
