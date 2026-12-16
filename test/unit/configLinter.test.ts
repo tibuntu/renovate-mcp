@@ -1635,6 +1635,28 @@ describe("lintConfigWithRenovate (worker-backed checks, ADR-0011)", () => {
   const byRule = (findings: LintFinding[], ruleId: string) =>
     findings.filter((f) => f.ruleId === ruleId).map((f) => f.path);
 
+  it("reports /…/ patterns whose body does not compile, including RE2-only rejections", async () => {
+    const { findings, warnings } = await lintConfigWithRenovate({
+      packageRules: [
+        {
+          matchPackageNames: ["/foo(/", "!/foo(/", "/(?<=a)b/", "/^ok$/i", "/^@acme\\//"],
+          matchCurrentVersion: "/[/",
+          enabled: false,
+        },
+      ],
+    });
+    expect(warnings).toEqual([]);
+    expect(byRule(findings, "invalid-regex")).toEqual([
+      "packageRules[0].matchPackageNames[0]",
+      "packageRules[0].matchPackageNames[1]",
+      "packageRules[0].matchPackageNames[2]",
+      "packageRules[0].matchCurrentVersion",
+    ]);
+    const lookbehind = findings.find((f) => f.value === "/(?<=a)b/");
+    expect(lookbehind?.severity).toBe("error");
+    expect(lookbehind?.message).toContain("cannot compile");
+  });
+
   it("validates schedule and automergeSchedule entries with Renovate's parser", async () => {
     const { findings } = await lintConfigWithRenovate({
       timezone: "Europe/Berlin",
@@ -1671,8 +1693,10 @@ describe("lintConfigWithRenovate (worker-backed checks, ADR-0011)", () => {
     const { findings, warnings } = await lintConfigWithRenovate({
       timezone: "UTC",
       schedule: ["whenever"],
+      packageRules: [{ matchPackageNames: ["/foo(/"], enabled: false }],
     });
     expect(byRule(findings, "invalid-schedule")).toEqual(["schedule[0]"]);
+    expect(byRule(findings, "invalid-regex")).toEqual([]);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain("offline heuristic");
   });

@@ -1,9 +1,12 @@
 import { DEFAULT_WORKER_TIMEOUT_MS, runRenovateWorker } from "./renovateWorker.js";
 
 /**
- * Checks `lint_config`'s schedule strings with Renovate's own code in a worker
- * thread (ADR-0011): `hasValidSchedule` from
- * `renovate/dist/workers/repository/update/branch/schedule.js`.
+ * Checks `lint_config`'s schedule strings and `/…/` patterns with Renovate's
+ * own code in a worker thread (ADR-0011): `hasValidSchedule` from
+ * `renovate/dist/workers/repository/update/branch/schedule.js` and
+ * `getRegexPredicate` / `regEx` from `renovate/dist/util/string-match.js` and
+ * `renovate/dist/util/regex.js` (RE2 when Renovate can load it, as at run time).
+ * Patterns are compiled, never executed against input.
  *
  * Same worker-isolation invariant as the other carve-outs: the main process
  * never imports `renovate`. Callers fall back to the offline heuristic when the
@@ -13,6 +16,8 @@ import { DEFAULT_WORKER_TIMEOUT_MS, runRenovateWorker } from "./renovateWorker.j
 export interface LintCheckInput {
   /** Single schedule entries; each is validated on its own. */
   schedules: string[];
+  /** Raw `/…/`, `/…/i` or `!/…/` values. */
+  patterns: string[];
   timeoutMs?: number;
 }
 
@@ -25,6 +30,7 @@ export interface LintCheckVerdict {
 
 export interface LintCheckResult {
   schedules: LintCheckVerdict[];
+  patterns: LintCheckVerdict[];
 }
 
 /**

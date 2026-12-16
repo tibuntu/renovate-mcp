@@ -13,6 +13,7 @@ import { isRecord } from "./util.js";
 
 export const LINT_RULE_IDS = [
   "dead-regex-missing-slash",
+  "invalid-regex",
   "unwrapped-regex",
   "matchManagers-unknown-name",
   "matchDatasources-unknown-name",
@@ -206,6 +207,7 @@ interface LintTarget {
 /** Values the Renovate-backed pass re-checks, collected by the same walk. */
 interface LintTargets {
   schedules: LintTarget[];
+  patterns: LintTarget[];
 }
 
 export interface LintResult {
@@ -215,8 +217,9 @@ export interface LintResult {
 }
 
 /**
- * Offline lint pass. Schedules are checked with a token heuristic;
- * `lintConfigWithRenovate` replaces it with Renovate's own check.
+ * Offline lint pass. Schedules are checked with a token heuristic and `/…/`
+ * pattern bodies are not compiled; `lintConfigWithRenovate` replaces both with
+ * Renovate's own checks.
  */
 export function lintConfig(config: unknown): LintFinding[] {
   return lintOffline(config).findings;
@@ -224,7 +227,7 @@ export function lintConfig(config: unknown): LintFinding[] {
 
 function lintOffline(config: unknown): { findings: LintFinding[]; targets: LintTargets } {
   const findings: LintFinding[] = [];
-  const targets: LintTargets = { schedules: [] };
+  const targets: LintTargets = { schedules: [], patterns: [] };
   walk(config, "", findings, targets);
   checkDeprecatedKeys(config, findings);
   checkAutomergeWithoutType(config, findings);
@@ -242,7 +245,8 @@ function lintOffline(config: unknown): { findings: LintFinding[]; targets: LintT
 
 /**
  * Full lint pass: the offline rules, with schedules validated by Renovate's
- * `hasValidSchedule` in the lint worker (ADR-0011). When the worker fails, the offline heuristic result
+ * `hasValidSchedule` and `/…/` patterns compiled by Renovate's `regEx` in the
+ * lint worker (ADR-0011). When the worker fails, the offline heuristic result
  * stands and a warning says so.
  */
 export async function lintConfigWithRenovate(
@@ -250,13 +254,14 @@ export async function lintConfigWithRenovate(
   options: { timeoutMs?: number } = {},
 ): Promise<LintResult> {
   const { findings, targets } = lintOffline(config);
-  const { schedules } = targets;
-  if (schedules.length === 0) return { findings, warnings: [] };
+  const { schedules, patterns } = targets;
+  if (schedules.length === 0 && patterns.length === 0) return { findings, warnings: [] };
 
   let checked;
   try {
     checked = await runLintChecks({
       schedules: schedules.map((t) => t.value),
+      patterns: patterns.map((t) => t.value),
       timeoutMs: options.timeoutMs,
     });
   } catch (err) {
@@ -264,7 +269,7 @@ export async function lintConfigWithRenovate(
     return {
       findings,
       warnings: [
-        `Renovate's schedule check could not run (${message}); schedules were checked with an offline heuristic that misses many invalid strings. Run validate_config for an authoritative check.`,
+        `Renovate's schedule and regex checks could not run (${message}); schedules were checked with an offline heuristic that misses many invalid strings, and \`/…/\` pattern bodies were not compiled. Run validate_config for an authoritative check.`,
       ],
     };
   }
@@ -274,6 +279,20 @@ export async function lintConfigWithRenovate(
     const target = schedules[i];
     if (!target || verdict.valid) return;
     out.push(makeScheduleFinding(target.value, target.path, verdict.error));
+  });
+  checked.patterns.forEach((verdict, i) => {
+    const target = patterns[i];
+    if (!target || verdict.valid) return;
+    out.push({
+      ruleId: "invalid-regex",
+      severity: "error",
+      path: target.path,
+      value: target.value,
+      message:
+        `'${target.value}' is wrapped in '/…/' but Renovate cannot compile it` +
+        (verdict.error ? ` (${verdict.error})` : "") +
+        ". Renovate's config validation rejects it. Renovate compiles patterns with RE2 when available, which has no lookaround (`(?=`, `(?<=`, …) and no backreferences.",
+    });
   });
   return { findings: out, warnings: [] };
 }
@@ -711,11 +730,11 @@ function walk(
         if (Array.isArray(value)) {
           value.forEach((entry, i) => {
             if (typeof entry === "string") {
-              checkPattern(entry, `${childPath}[${i}]`, findings);
+              checkPattern(entry, `${childPath}[${i}]`, findings, targets);
             }
           });
         } else if (typeof value === "string") {
-          checkPattern(value, childPath, findings);
+          checkPattern(value, childPath, findings, targets);
         }
       } else if (key === "extends" && Array.isArray(value) && value.length === 0) {
         findings.push({
@@ -763,7 +782,12 @@ function walk(
   }
 }
 
-function checkPattern(raw: string, path: string, findings: LintFinding[]): void {
+function checkPattern(
+  raw: string,
+  path: string,
+  findings: LintFinding[],
+  targets: LintTargets,
+): void {
   // `!` is Renovate's exclusion prefix; strip it before checking regex wrapping.
   const stripped = raw.startsWith("!") ? raw.slice(1) : raw;
 
@@ -787,7 +811,11 @@ function checkPattern(raw: string, path: string, findings: LintFinding[]): void 
     return;
   }
 
-  if (startsSlash && endsSlash) return;
+  // Well-formed wrapper: the body is compiled by the Renovate-backed pass.
+  if (startsSlash && endsSlash) {
+    targets.patterns.push({ path, value: raw });
+    return;
+  }
 
   if (hasStrongRegexSignal(stripped)) {
     findings.push({
