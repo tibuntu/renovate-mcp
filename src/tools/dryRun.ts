@@ -187,7 +187,9 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
       .enum(["extract", "lookup", "full"])
       .default("full")
       .describe(
-        "extract = detect manifests only; lookup = resolve latest versions; full = full simulation including branches/PRs (default)",
+        service
+          ? "extract = detect manifests only; lookup = also resolve latest versions; full (default) behaves as lookup here: the service always runs `--platform=local`, which Renovate stops at lookup"
+          : "extract = detect manifests only; lookup = also resolve latest versions; full (default) = also simulate branches/PRs, on a remote `platform` only: with `platform=local` Renovate stops at lookup",
       ),
     logLevel: z.enum(["info", "debug"]).default("info"),
     timeoutMs: z
