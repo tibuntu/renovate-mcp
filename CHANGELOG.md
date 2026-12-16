@@ -2,41 +2,52 @@
 
 ## [3.0.0](https://github.com/tibuntu/renovate-mcp/compare/v2.3.1...v3.0.0) (2026-12-16)
 
+This major release adds **a shared service mode**. `renovate-mcp serve` runs the server over HTTP, so a platform team deploys it once with a shared read-only token and everyone else connects their assistant to it without installing anything or holding a token. It ships as **a container image and a Helm chart**. The stdio server works as before, with one change in how it treats arguments; see the upgrade note.
 
-### Features
+### New features
 
-* **chart:** extraVolumes and extraVolumeMounts for a private CA ([2bdcf5f](https://github.com/tibuntu/renovate-mcp/commit/2bdcf5ffb2ac73e025402d0b2f78e167f3f0fd35))
-* **chart:** Helm chart for the renovate-mcp service ([0595dc7](https://github.com/tibuntu/renovate-mcp/commit/0595dc7e69807bfbd82e070f59f18d9cbb8628d2))
-* **chart:** optional Ingress and egress NetworkPolicy ([1d4274e](https://github.com/tibuntu/renovate-mcp/commit/1d4274ee9b1f0f1288e0b6e607f8e8b580257d64))
-* **image:** container image for the renovate-mcp service ([c5c5480](https://github.com/tibuntu/renovate-mcp/commit/c5c54804f4378e8871adcc2a399288188ef91c98))
-* **service:** fetch allowlisted repositories as hardened shallow clones ([76aa1c2](https://github.com/tibuntu/renovate-mcp/commit/76aa1c28d957815c26ddb1d342989109c18c541c))
-* **service:** inline-only config and report inputs in service mode ([31be55a](https://github.com/tibuntu/renovate-mcp/commit/31be55a2553c6dd79ddbab270bea5a6168c3de08))
-* **service:** local-only, concurrency-capped dry_run in service mode ([c12fbf8](https://github.com/tibuntu/renovate-mcp/commit/c12fbf88c43468b66040b388624e858c508c6fdd))
-* **service:** mode-aware input helpers for tools ([2a252b4](https://github.com/tibuntu/renovate-mcp/commit/2a252b4e8aa3d81c266c4bf4bc367700154086ae))
-* **service:** parse and validate the service environment contract ([b769b6c](https://github.com/tibuntu/renovate-mcp/commit/b769b6ceab9e7326d791e2c308dfb8e38ddb8fbe))
-* **service:** repository tools take repo and ref in service mode ([3a59935](https://github.com/tibuntu/renovate-mcp/commit/3a59935dff122b0ff12b6d422dcb8c49c6be437c))
-* **service:** serve MCP over HTTP with renovate-mcp serve ([7e512b8](https://github.com/tibuntu/renovate-mcp/commit/7e512b83555054ea3e8ad4af5fc5be43ef32f811))
-* **service:** service-mode check_setup, instructions and prompts ([e5eb9b1](https://github.com/tibuntu/renovate-mcp/commit/e5eb9b1cf32a848103b0a17220b1293c99f0bca6))
+**`renovate-mcp serve` runs the server as an HTTP service.** It speaks MCP over streamable HTTP on `POST /mcp`, keeps nothing between calls, and answers `GET /healthz` and `GET /readyz` for probes. `RENOVATE_PLATFORM` names the platform the repositories live on, with `RENOVATE_ENDPOINT` for a self-hosted one. The service refuses to start unless `RENOVATE_MCP_AUTH_TOKEN` is set, or `RENOVATE_MCP_ALLOW_UNAUTHENTICATED=true` says that an authenticating proxy sits in front of it. Any client that can send an `Authorization` header can connect:
 
+```bash
+claude mcp add --transport http renovate https://renovate-mcp.example.com/mcp --header "Authorization: Bearer <token>"
+```
 
-### Bug Fixes
+Hosted chat connectors that need OAuth are not supported yet.
 
-* **chart:** guard chart publishing to main and reject non-https endpoints ([a199450](https://github.com/tibuntu/renovate-mcp/commit/a1994506a973961e56e68bd582121d38d5a16a5a))
-* **deps:** update dependency modelcontextprotocol/registry to v1.8.33 ([cf03593](https://github.com/tibuntu/renovate-mcp/commit/cf03593115f303719eaee6fe322a4450124c6571))
-* **dry_run:** say that full stops at lookup on the local platform ([cfc2d2e](https://github.com/tibuntu/renovate-mcp/commit/cfc2d2e6e1ddd102793dcc49e969a0e2b5dac4b9))
-* **image:** install the locked dependencies and run under tini ([df50e7d](https://github.com/tibuntu/renovate-mcp/commit/df50e7d539b28df88d225d654370c211c0e1b087))
-* **image:** never move a floating tag backwards ([39f5637](https://github.com/tibuntu/renovate-mcp/commit/39f5637124fe48c94f59813d11e82455381ff9a9))
-* **service:** anchor server-path scrubbing on both sides ([a53ce6a](https://github.com/tibuntu/renovate-mcp/commit/a53ce6a3152fd7e8b43b325f9b9aa1c7b95ffd5e))
-* **service:** honour GIT_SSL_CAINFO and GIT_SSL_CAPATH for repository clones ([24b37b2](https://github.com/tibuntu/renovate-mcp/commit/24b37b29ce802dbbd9191ec6f6004a1178db9d68))
-* **service:** keep server paths out of dry_run logs in service mode ([271d381](https://github.com/tibuntu/renovate-mcp/commit/271d381e449a11ca54204103644eeddb1f56abf2))
-* **service:** keep temp paths out of validator output in service mode ([bbc3bd2](https://github.com/tibuntu/renovate-mcp/commit/bbc3bd20eeb972e6b6ef2e93a9f0d4f876d422b1))
-* **service:** refuse to start on git older than 2.32 ([5252eb2](https://github.com/tibuntu/renovate-mcp/commit/5252eb2ef5ff23473ace346ca27adbd9d1f0a315))
-* **service:** relabel temp-dir spellings and thrown errors in withRepo ([cdfd744](https://github.com/tibuntu/renovate-mcp/commit/cdfd744ee34fb437f405053f02591873dfc47d22))
+**Tools take a repository name instead of a path.** In service mode `repoPath` becomes `repo` (`owner/repo`, nested groups allowed) plus an optional `ref` for a branch or tag. The service fetches a shallow clone, runs the tool on it and deletes it. Only repositories that match `RENOVATE_MCP_ALLOWED_REPOS` can be fetched, and an unset or empty list allows none. Configs travel as `configContent` and reports as an inline `report`, because the service has no files to read or write. No input names a server path, carries a credential or chooses a host, and no result contains a server path. `write_config` is not offered: the assistant gives you the finished config and you commit it. The other 18 tools are available.
 
+**`dry_run` in the service is a local lookup run.** Renovate always runs with `--platform=local` on the fetched copy, where it stops at lookup. `dryRunMode: "full"` therefore behaves as `lookup`, and no artifact updates or `postUpgradeTasks` run on the fetched content. `ref` tries a config that lives on a feature branch, and `configContent` tries a draft. `RENOVATE_MCP_MAX_CONCURRENT_RUNS` (default 2) and `RENOVATE_MCP_MAX_CONCURRENT_FETCHES` (default 4) cap the work in flight. Calls over the cap are refused at once with a "busy, retry shortly" message and are not queued.
 
-### Documentation
+**Repository fetches are locked down.** The clone goes over HTTPS only. Hooks, submodules, LFS downloads and redirects are switched off, and symlinks are checked out as plain files. The token reaches git through the environment and never appears in the URL, on the command line or in the clone's `.git/config`. A clone is limited to 120 seconds, 50,000 files and 512 MiB. A failed clone returns one message whether the repository is missing or the token cannot read it, so callers cannot probe for private repositories. For a forge behind a private CA, set `GIT_SSL_CAINFO` or `GIT_SSL_CAPATH`; `GIT_SSL_NO_VERIFY` is ignored. The service needs git 2.32 or newer and refuses to start on anything older, because older git silently ignores these settings.
 
-* note what 3.0.0 changes for existing users ([c97c6e8](https://github.com/tibuntu/renovate-mcp/commit/c97c6e88f972de2876c778eab60dafeab64e34e9))
+**`check_setup`, the server instructions and the prompts follow the mode.** In service mode `check_setup` describes the service: the platform, the clone host, whether an allowlist and a bearer token are set, and which token variables are present, by name only. Pass `repo` to learn whether the allowlist admits it. The five workflow prompts take `repo` in place of `repoPath` and end by handing you the config to commit.
+
+**A container image.** `ghcr.io/tibuntu/renovate-mcp` is published for `linux/amd64` and `linux/arm64` with the tags `3.0.0`, `3.0`, `3` and `latest`. It contains git and the bundled Renovate, runs as the non-root user `1000:1000`, and works with a read-only root filesystem as long as `/tmp` is writable:
+
+```bash
+docker run --rm --read-only --tmpfs /tmp -p 8080:8080 \
+  -e RENOVATE_PLATFORM=github \
+  -e RENOVATE_MCP_AUTH_TOKEN="$RENOVATE_MCP_AUTH_TOKEN" \
+  -e RENOVATE_MCP_ALLOWED_REPOS='["acme/*"]' \
+  -e GITHUB_TOKEN="$GITHUB_TOKEN" \
+  ghcr.io/tibuntu/renovate-mcp:3
+```
+
+Each image carries a build provenance attestation, which `gh attestation verify oci://ghcr.io/tibuntu/renovate-mcp:3.0.0 --owner tibuntu` checks.
+
+**A Helm chart and plain manifests.** The chart is at `oci://ghcr.io/tibuntu/charts/renovate-mcp`. It starts at version 1.0.0 and is versioned separately from the server. It takes no token as a value; tokens come from a Secret you name in `existingSecret`. An Ingress and an egress NetworkPolicy are optional. The policy blocks private, link-local and CGNAT ranges, so a repository's config cannot make Renovate reach into the cluster network. `extraEnv`, `extraVolumes` and `extraVolumeMounts` cover proxies and a private CA. For `kubectl` users, `manifests/` holds the rendered chart.
+
+**Whoever can reach the service sees what its shared token sees.** This release has no per-user identity. Give the service a read-only token scoped to what every caller may see, and control access in front of it. The repository allowlist is a second line of defence: it does not limit preset fetches or what Renovate reaches through a repository's own config. The [deployment guide](https://github.com/tibuntu/renovate-mcp/blob/main/docs/deployment.md) has the full trust model, the environment variables and the chart values.
+
+### Fixes & improvements
+
+* The description of `dry_run`'s `dryRunMode` now says that `full` simulates branches and PRs on a remote platform only. With `platform=local`, Renovate stops at lookup.
+* Planned for later releases of the service: opening a PR or MR from `write_config` (#547), large dry-run reports (#548), remote-platform dry runs (#549), per-user authorization (#550) and hosted chat connectors (#551).
+* Dependency updates: none.
+
+> **Upgrading:**
+>
+> * `renovate-mcp` now exits 1 and prints `Usage: renovate-mcp [serve]` when it is started with an argument other than `serve`. Earlier versions ignored arguments. If your MCP client configuration passes one, remove it. Nothing else changes for stdio users.
 
 ## [2.3.1](https://github.com/tibuntu/renovate-mcp/compare/v2.3.0...v2.3.1) (2026-12-13)
 
