@@ -52,6 +52,7 @@ rejects "${base[@]}" --set bogus=1
 rejects "${base[@]}" --set config.allowedRepos=null
 rejects "${base[@]}" --set config=null
 rejects "${base[@]}" --set config.maxConcurrentRuns=0
+rejects "${base[@]}" --set config.endpoint=http://gitlab.example.com/api/v4/
 rejects "${base[@]}" --set replicaCount=0
 out=$(render "${base[@]}" --set ingress.enabled=true --set ingress.className=nginx \
   --set-json 'ingress.hosts=[{"host":"mcp.example.com","paths":[{"path":"/","pathType":"Prefix"}]}]' \

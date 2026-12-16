@@ -38,7 +38,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The chart is released by merging: release.yaml publishes the version in
+      # The chart is released by merging: publish-chart.yml publishes the version in
       # chart/Chart.yaml once and tags it chart-v<version>. A change under
       # chart/ that keeps an already published version would never ship.
       - name: Require a version bump when the chart changes

@@ -29,6 +29,9 @@ permissions:
 
 jobs:
   publish-chart:
+    # A workflow_dispatch from a feature branch must not push its chart to GHCR
+    # or tag a non-main commit chart-v<version>.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:
       contents: write

@@ -23,7 +23,8 @@ config:
   # patterns like "acme/*". Empty means nothing can be fetched.
   allowedRepos: []
   # Host header values the service accepts (RENOVATE_MCP_ALLOWED_HOSTS),
-  # e.g. ["mcp.example.com"]. Empty = the service default.
+  # e.g. ["mcp.example.com"]. Empty = no Host-header check; set it when the
+  # service is exposed (DNS-rebinding protection).
   allowedHosts: []
   # Origin header values the service accepts (RENOVATE_MCP_ALLOWED_ORIGINS).
   # Empty = the service default.
