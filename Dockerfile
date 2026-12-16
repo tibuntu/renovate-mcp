@@ -16,8 +16,9 @@ RUN mkdir -p /usr/local/lib/node_modules/renovate-mcp \
  && tar -xzf /tmp/renovate-mcp-*.tgz --strip-components=1 -C /usr/local/lib/node_modules/renovate-mcp
 COPY package-lock.json /usr/local/lib/node_modules/renovate-mcp/
 WORKDIR /usr/local/lib/node_modules/renovate-mcp
-# The install-scripts warning for re2/protobufjs is harmless: npm still runs their
-# install scripts (re2 loads), it only notes they are unapproved.
+# re2 is approved in package.json's allowScripts: npm 12 blocks unapproved install
+# scripts, and without its native build Renovate falls back to JS RegExp. The
+# warning for the other packages (protobufjs, ...) is harmless.
 RUN npm ci --omit=dev && npm cache clean --force
 
 FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
