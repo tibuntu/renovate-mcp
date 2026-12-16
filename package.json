@@ -56,6 +56,9 @@
   "engines": {
     "node": "^24.22.3 || ^26.13.1"
   },
+  "allowScripts": {
+    "re2": true
+  },
   "os": [
     "darwin",
     "linux"
