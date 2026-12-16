@@ -1,0 +1,10 @@
+.git
+node_modules
+dist
+coverage
+docs
+chart
+manifests
+test
+.github
+*.tgz
