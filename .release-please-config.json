@@ -8,7 +8,9 @@
         "chart",
         "manifests",
         "scripts/render-manifests.sh",
-        "scripts/test-chart.sh"
+        "scripts/test-chart.sh",
+        "scripts/bump-chart-app-version.sh",
+        "scripts/test-bump-chart.sh"
       ],
       "extra-files": [
         "src/lib/version.ts",
