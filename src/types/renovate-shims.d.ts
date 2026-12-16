@@ -17,6 +17,9 @@
 //                                           — ADR-0007 (schedule worker;
 //                                             `isScheduledNow` is the parity
 //                                             test oracle only)
+//   - `dist/util/string-match.js`, `dist/util/regex.js`
+//                                           — ADR-0011 (lint worker; the
+//                                             schedule module above too)
 //   - `dist/config/app-strings.js`         — config-filename drift test
 //                                             oracle only (configLocations.ts)
 //   - `dist/config/presets/common.js`      — removed-presets drift test oracle
@@ -52,6 +55,16 @@ declare module "renovate/dist/workers/repository/update/branch/schedule.js" {
     config: { schedule?: string | string[]; timezone?: string },
     scheduleKey?: string,
   ): boolean;
+}
+
+declare module "renovate/dist/util/string-match.js" {
+  /** Null when `input` is not a `/…/` pattern or does not compile. */
+  export function getRegexPredicate(input: string): ((x: string) => boolean) | null;
+}
+
+declare module "renovate/dist/util/regex.js" {
+  /** Throws an Error carrying `validationMessage` when the pattern does not compile. */
+  export function regEx(pattern: string, flags?: string): RegExp;
 }
 
 declare module "renovate/dist/util/package-rules/matchers.js" {
