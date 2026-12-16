@@ -175,6 +175,8 @@ helm install renovate-mcp oci://ghcr.io/tibuntu/charts/renovate-mcp --version <c
 
 Compose, the plain manifests, ingress timeouts, network policy and proxies are in [`docs/deployment.md`](docs/deployment.md). Trust model in one sentence: whoever can reach the service sees what its shared token sees, so use a read-only token scoped to what every caller may see; the repository allowlist is a second line and does not bound preset fetches.
 
+**New in 3.0.** 3.0.0 adds the shared service (image and chart). For the stdio server one thing changes: `renovate-mcp` exits with a usage line when given an argument other than `serve`, so a client configuration that passes a stray argument must drop it. Everything else keeps working.
+
 ## Platform setup
 
 For `dry_run` against a remote platform or `resolve_config` with `externalPresets: true`:
