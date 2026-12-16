@@ -8,6 +8,7 @@ import {
   DEPRECATED_PACKAGE_RULE_KEYS,
   type DeprecatedKeyEntry,
 } from "../data/migrations.generated.js";
+import { runLintChecks } from "./lintWorker.js";
 import { isRecord } from "./util.js";
 
 export const LINT_RULE_IDS = [
@@ -70,7 +71,10 @@ const DEPRECATED_RULE_KEY_LOOKUP: ReadonlyMap<string, DeprecatedKeyEntry> = new 
 
 const DEPRECATED_KEY_CONTAINERS = ["packageRules", "hostRules", "customManagers"] as const;
 
-// Schedule-validation heuristic. Behavioral source of truth:
+// Schedule-validation heuristic: the offline fallback only. `lint_config`
+// validates every schedule with Renovate's own `hasValidSchedule` in the lint
+// worker (`lintConfigWithRenovate`, ADR-0011) and drops these findings when the
+// worker answers. Behavioral source of truth:
 //   `node_modules/renovate/dist/workers/repository/update/branch/schedule.js`
 // Renovate parses `schedule` strings via `@breejs/later` (a small natural-language
 // DSL) with a cron fallback via `croner`. Cron parsing in Renovate REQUIRES the
@@ -191,9 +195,37 @@ function isPlausiblySchedule(value: string): boolean {
   return false;
 }
 
+/** Schedule keys Renovate parses with the same parser (`isScheduledNow`). */
+const SCHEDULE_KEYS = new Set<string>(["schedule", "automergeSchedule"]);
+
+interface LintTarget {
+  path: string;
+  value: string;
+}
+
+/** Values the Renovate-backed pass re-checks, collected by the same walk. */
+interface LintTargets {
+  schedules: LintTarget[];
+}
+
+export interface LintResult {
+  findings: LintFinding[];
+  /** Set when the Renovate-backed checks could not run. */
+  warnings: string[];
+}
+
+/**
+ * Offline lint pass. Schedules are checked with a token heuristic;
+ * `lintConfigWithRenovate` replaces it with Renovate's own check.
+ */
 export function lintConfig(config: unknown): LintFinding[] {
+  return lintOffline(config).findings;
+}
+
+function lintOffline(config: unknown): { findings: LintFinding[]; targets: LintTargets } {
   const findings: LintFinding[] = [];
-  walk(config, "", findings);
+  const targets: LintTargets = { schedules: [] };
+  walk(config, "", findings, targets);
   checkDeprecatedKeys(config, findings);
   checkAutomergeWithoutType(config, findings);
   checkContradictoryDisabled(config, findings);
@@ -205,7 +237,45 @@ export function lintConfig(config: unknown): LintFinding[] {
   checkScheduleWithoutTimezone(config, findings);
   checkPackageRuleLabelsOverrides(config, findings);
   checkReleaseAgeWithoutTimestamp(config, findings);
-  return findings;
+  return { findings, targets };
+}
+
+/**
+ * Full lint pass: the offline rules, with schedules validated by Renovate's
+ * `hasValidSchedule` in the lint worker (ADR-0011). When the worker fails, the offline heuristic result
+ * stands and a warning says so.
+ */
+export async function lintConfigWithRenovate(
+  config: unknown,
+  options: { timeoutMs?: number } = {},
+): Promise<LintResult> {
+  const { findings, targets } = lintOffline(config);
+  const { schedules } = targets;
+  if (schedules.length === 0) return { findings, warnings: [] };
+
+  let checked;
+  try {
+    checked = await runLintChecks({
+      schedules: schedules.map((t) => t.value),
+      timeoutMs: options.timeoutMs,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      findings,
+      warnings: [
+        `Renovate's schedule check could not run (${message}); schedules were checked with an offline heuristic that misses many invalid strings. Run validate_config for an authoritative check.`,
+      ],
+    };
+  }
+
+  const out = findings.filter((f) => f.ruleId !== "invalid-schedule");
+  checked.schedules.forEach((verdict, i) => {
+    const target = schedules[i];
+    if (!target || verdict.valid) return;
+    out.push(makeScheduleFinding(target.value, target.path, verdict.error));
+  });
+  return { findings: out, warnings: [] };
 }
 
 function isSelectorKey(key: string): boolean {
@@ -422,7 +492,7 @@ function findRestrictingSchedule(node: unknown, pathStr: string): [string, strin
   if (!isRecord(node)) return null;
   for (const [key, value] of Object.entries(node)) {
     const childPath = pathStr ? `${pathStr}.${key}` : key;
-    if (key === "schedule") {
+    if (SCHEDULE_KEYS.has(key)) {
       if (typeof value === "string" && !SCHEDULE_ANY_TIME.has(value)) {
         return [childPath, value];
       }
@@ -624,9 +694,14 @@ function checkDeprecatedKeys(config: unknown, findings: LintFinding[]): void {
   }
 }
 
-function walk(node: unknown, pathStr: string, findings: LintFinding[]): void {
+function walk(
+  node: unknown,
+  pathStr: string,
+  findings: LintFinding[],
+  targets: LintTargets,
+): void {
   if (Array.isArray(node)) {
-    node.forEach((item, i) => walk(item, `${pathStr}[${i}]`, findings));
+    node.forEach((item, i) => walk(item, `${pathStr}[${i}]`, findings, targets));
     return;
   }
   if (node && typeof node === "object") {
@@ -651,13 +726,13 @@ function walk(node: unknown, pathStr: string, findings: LintFinding[]): void {
           message:
             "`extends: []` is empty. Renovate will inherit no presets here, which is almost always a paste error. Either populate the array (e.g. `[\"config:recommended\"]`) or remove the key entirely.",
         });
-      } else if (key === "schedule") {
+      } else if (SCHEDULE_KEYS.has(key)) {
         if (typeof value === "string") {
-          checkSchedule(value, childPath, findings);
+          checkSchedule(value, childPath, findings, targets);
         } else if (Array.isArray(value)) {
           value.forEach((entry, i) => {
             if (typeof entry === "string") {
-              checkSchedule(entry, `${childPath}[${i}]`, findings);
+              checkSchedule(entry, `${childPath}[${i}]`, findings, targets);
             }
           });
         }
@@ -682,7 +757,7 @@ function walk(node: unknown, pathStr: string, findings: LintFinding[]): void {
           checkManager(value, childPath, findings);
         }
       } else {
-        walk(value, childPath, findings);
+        walk(value, childPath, findings, targets);
       }
     }
   }
@@ -725,22 +800,34 @@ function checkPattern(raw: string, path: string, findings: LintFinding[]): void 
   }
 }
 
-function checkSchedule(value: string, path: string, findings: LintFinding[]): void {
+function checkSchedule(
+  value: string,
+  path: string,
+  findings: LintFinding[],
+  targets: LintTargets,
+): void {
+  if (!SCHEDULE_ANY_TIME.has(value)) targets.schedules.push({ path, value });
   if (isPlausiblySchedule(value)) return;
-  findings.push({
+  findings.push(makeScheduleFinding(value, path));
+}
+
+function makeScheduleFinding(value: string, path: string, renovateError?: string): LintFinding {
+  return {
     ruleId: "invalid-schedule",
     severity: "error",
     path,
     value,
     message:
-      `'${value}' is not a recognizable Renovate schedule. Schedules must be either ` +
+      (renovateError
+        ? `'${value}' is not a valid Renovate schedule (${renovateError}). Schedules must be either `
+        : `'${value}' is not a recognizable Renovate schedule. Schedules must be either `) +
       "later-text (e.g. `\"before 5am every weekday\"`, `\"every weekend\"`) or cron with " +
       "a `*` minutes field (e.g. `\"* 0-3 * * *\"`); Renovate explicitly rejects cron with " +
       "a non-`*` minutes field. Renovate silently falls back to \"at any time\" when " +
       "parsing fails, so this footgun goes undetected at runtime. Check " +
       "https://docs.renovatebot.com/configuration-options/#schedule or use a `schedule:*` " +
       "preset such as `schedule:earlyMondays`.",
-  });
+  };
 }
 
 // Renovate evaluates matchManagers and matchDatasources with

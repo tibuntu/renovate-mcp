@@ -32,6 +32,8 @@ export default defineConfig({
         process.cwd(),
         "dist/lib/scheduleWorkerImpl.js",
       ),
+      // Same again for lint_config's worker.
+      RENOVATE_MCP_LINT_WORKER_ENTRY: resolve(process.cwd(), "dist/lib/lintWorkerImpl.js"),
     },
     coverage: {
       provider: "v8",
