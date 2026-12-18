@@ -5,10 +5,10 @@ type: application
 # The chart has its own version, independent of the image's. Bump it by hand
 # in the pull request that changes anything under chart/ and add an entry to
 # chart/CHANGELOG.md.
-version: 1.1.0
+version: 1.1.1
 # The image tag deployed by default (image.tag overrides it). The release
 # pipeline raises it when a new renovate-mcp image is published.
-appVersion: "3.0.2"
+appVersion: "3.1.0"
 home: https://github.com/tibuntu/renovate-mcp
 sources:
   - https://github.com/tibuntu/renovate-mcp/tree/main/chart
