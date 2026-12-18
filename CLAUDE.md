@@ -30,6 +30,10 @@ npm run check:snapshot-versions # fail if any src/data/*.generated.ts is stale v
 
 Run a single test file: `npx vitest run test/unit/configLocations.test.ts`. Filter by name: `npx vitest run -t "renovate.json5"`.
 
+If `node --version` is below 24, run every npm/npx command through a Node 24 instead: `npx -y -p node@24 npm run typecheck`, `npx -y -p node@24 npx vitest run <file>`. On Node 22 tests fail on missing APIs (`RegExp.escape`), not on your change.
+
+Locally, run `npm run typecheck` and only the test files your change touches (run `npm run build` first when they are integration tests, which start the built server). Don't run the full suite (`npm test`, `test:coverage`) locally; CI runs it on every pull request.
+
 Two tsconfigs: the root `tsconfig.json` includes both `src/` and `test/` and is used by `typecheck`; `tsconfig.build.json` narrows to `src/` only and is what `build` uses so tests never leak into `dist/`.
 
 ## Invariants
@@ -77,6 +81,10 @@ Two tsconfigs: the root `tsconfig.json` includes both `src/` and `test/` and is 
 | CI, weekly drift run, releases | `docs/development.md` |
 | MCP SDK registration forms | `docs/architecture.md#mcp-sdk-conventions` |
 | A tool's inputs, outputs or docs | `docs/development.md#keeping-docs-in-sync`, `docs/development.md#guard-tests` |
+
+## Workflow
+
+When a change is done, open a pull request; don't commit on `main`. Branch from `origin/main`, and right before pushing run `git fetch origin && git rebase origin/main` (main moves while you work; when resolving conflicts in ADR or doc references, keep both sides). Then push the branch and open the PR with `gh pr create`.
 
 ## Docs
 
