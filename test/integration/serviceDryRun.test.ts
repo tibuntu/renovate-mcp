@@ -37,7 +37,19 @@ if (existsSync("FAIL")) {
   process.stderr.write("template /tmpl/foo kept\\n");
   process.exit(1);
 }
-writeFileSync(report, JSON.stringify({ repositories: { local: { cwd: process.cwd(), packageFiles: {} } } }));
+// FAKE_RENOVATE_PACKAGE_FILES=n: n package files of 20 deps each; every FAKE_RENOVATE_UPDATE_EVERY-th file has one update.
+const files = Number(process.env.FAKE_RENOVATE_PACKAGE_FILES || 0);
+const every = Number(process.env.FAKE_RENOVATE_UPDATE_EVERY || 10);
+const npm = Array.from({ length: files }, (_, i) => ({
+  packageFile: "pkg-" + i + "/package.json",
+  deps: Array.from({ length: 20 }, (_, j) => ({
+    depName: "dep-" + i + "-" + j,
+    currentValue: "1.0.0",
+    datasource: "npm",
+    updates: j === 0 && i % every === 0 ? [{ newVersion: "2.0.0", newValue: "2.0.0", updateType: "major" }] : [],
+  })),
+}));
+writeFileSync(report, JSON.stringify({ repositories: { local: { cwd: process.cwd(), packageFiles: files ? { npm } : {} } } }));
 `;
 
 let root: string;
@@ -221,6 +233,74 @@ describe("service dry_run spawn error", () => {
       expect(text(r)).toContain("set RENOVATE_BIN to a working binary");
       expect(JSON.stringify(r)).not.toContain(bin);
       expect(JSON.stringify(r)).not.toMatch(LEAK);
+    } finally {
+      await svc.s.close();
+    }
+  });
+});
+
+describe("service dry_run report size (ADR-0014)", () => {
+  it("narrows an oversized report to the deps with updates", async () => {
+    const svc = await service({ RENOVATE_MCP_MAX_REPORT_BYTES: "8000", FAKE_RENOVATE_PACKAGE_FILES: "50" });
+    try {
+      const r = await svc.call("dry_run", { repo: "acme/app" });
+      expect(r.isError).toBeFalsy();
+      expect(Buffer.byteLength(text(r))).toBeLessThanOrEqual(8000);
+      const summary = JSON.parse(text(r));
+      expect(summary.reportScope).toBe("updates");
+      expect(summary.warnings[0]).toContain("over this service's limit of 8000 bytes");
+      const files = summary.report.repositories.local.packageFiles.npm;
+      expect(files.map((f: { packageFile: string }) => f.packageFile)).toEqual(
+        [0, 10, 20, 30, 40].map((i) => `pkg-${i}/package.json`),
+      );
+      expect(files[0].deps).toEqual([expect.objectContaining({ depName: "dep-0-0" })]);
+    } finally {
+      await svc.s.close();
+    }
+  });
+
+  it("returns an index when even the updates do not fit, and narrows with packageFiles", async () => {
+    const svc = await service({
+      RENOVATE_MCP_MAX_REPORT_BYTES: "4096",
+      FAKE_RENOVATE_PACKAGE_FILES: "50",
+      FAKE_RENOVATE_UPDATE_EVERY: "1",
+    });
+    try {
+      const r = await svc.call("dry_run", { repo: "acme/app" });
+      expect(r.isError).toBeFalsy();
+      const summary = JSON.parse(text(r));
+      expect(summary.ok).toBe(true);
+      expect(summary.report).toMatchObject({
+        omitted: true,
+        maxBytes: 4096,
+        repoCount: 1,
+        depCount: 1000,
+        updateCount: 50,
+        packageFileCount: 50,
+      });
+      expect(summary.report.packageFiles[0]).toEqual({ manager: "npm", packageFile: "pkg-0/package.json", deps: 20, updates: 1 });
+      expect(summary.warnings[0]).toContain("run dry_run again with `packageFiles`");
+
+      const diff = await svc.call("dry_run_diff", { before: summary, after: summary });
+      expect(diff.isError).toBe(true);
+      expect(text(diff)).toContain("left the report out");
+      const explain = await svc.call("explain_dependency", { report: summary, depName: "dep-0-0" });
+      expect(explain.isError).toBe(true);
+      expect(text(explain)).toContain("left the report out");
+
+      const narrow = await svc.call("dry_run", {
+        repo: "acme/app",
+        reportScope: "updates",
+        packageFiles: ["pkg-1/", "pkg-2/package.json"],
+      });
+      const narrowed = JSON.parse(text(narrow));
+      expect(narrowed.reportScope).toBe("updates");
+      expect(narrowed.packageFiles).toEqual(["pkg-1/", "pkg-2/package.json"]);
+      expect(narrowed.report.repositories.local.packageFiles.npm.map((f: { packageFile: string }) => f.packageFile)).toEqual([
+        "pkg-1/package.json",
+        "pkg-2/package.json",
+      ]);
+      expect(narrowed.warnings ?? []).toEqual([]);
     } finally {
       await svc.s.close();
     }

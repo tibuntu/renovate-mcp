@@ -21,6 +21,7 @@ describe("serviceConfig", () => {
         allowedRepos: [],
         maxConcurrentRuns: 2,
         maxConcurrentFetches: 4,
+        maxReportBytes: 64_000,
         platform: "github",
         cloneBaseUrl: "https://github.com",
         apiBaseUrl: "https://api.github.com",
@@ -147,6 +148,8 @@ describe("serviceConfig", () => {
     [{ ...base, RENOVATE_MCP_PORT: "70000" }, "RENOVATE_MCP_PORT"],
     [{ ...base, RENOVATE_MCP_MAX_CONCURRENT_RUNS: "0" }, "RENOVATE_MCP_MAX_CONCURRENT_RUNS"],
     [{ ...base, RENOVATE_MCP_MAX_CONCURRENT_FETCHES: "x" }, "RENOVATE_MCP_MAX_CONCURRENT_FETCHES"],
+    [{ ...base, RENOVATE_MCP_MAX_REPORT_BYTES: "1000" }, "RENOVATE_MCP_MAX_REPORT_BYTES"],
+    [{ ...base, RENOVATE_MCP_MAX_REPORT_BYTES: "20000000" }, "RENOVATE_MCP_MAX_REPORT_BYTES"],
     [{ ...base, RENOVATE_ENDPOINT: "http://gitlab.example.com/api/v4/" }, "RENOVATE_ENDPOINT"],
   ])("refuses %j naming %s", (env, name) => {
     const res = loadServiceConfig(env);
@@ -155,6 +158,15 @@ describe("serviceConfig", () => {
       expect(res.error).toContain(name);
       expect(res.error).not.toContain("s3cret");
     }
+  });
+
+  it("takes a report budget override", () => {
+    const set = loadServiceConfig({
+      RENOVATE_PLATFORM: "gitlab",
+      RENOVATE_MCP_ALLOW_UNAUTHENTICATED: "true",
+      RENOVATE_MCP_MAX_REPORT_BYTES: "250000",
+    });
+    expect(set).toMatchObject({ ok: true, config: { maxReportBytes: 250_000 } });
   });
 
   it("accepts no token when unauthenticated access is allowed", () => {

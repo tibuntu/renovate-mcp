@@ -4,6 +4,7 @@ import { STDIO_MODE, type ServerMode } from "../lib/serverMode.js";
 import { diffDryRunReports } from "../lib/dryRunDiff.js";
 import { pathString, reportRecord } from "../lib/inputLimits.js";
 import { readLogPath, readReportPath, reportPointer } from "../lib/reportInput.js";
+import { OMITTED_REPORT_ERROR, isOmittedReport } from "../lib/reportScope.js";
 import { OFFLINE_READ_ONLY_ANNOTATIONS, toolInput } from "../lib/toolInputs.js";
 
 const reportShape = reportRecord(
@@ -71,6 +72,11 @@ export function registerDryRunDiff(server: McpServer, mode: ServerMode = STDIO_M
       }
       if (!afterRes.ok) {
         return { isError: true, content: [{ type: "text", text: afterRes.error }] };
+      }
+      for (const [side, res] of [["before", beforeRes], ["after", afterRes]] as const) {
+        if (isOmittedReport(res.value)) {
+          return { isError: true, content: [{ type: "text", text: `\`${side}\`: ${OMITTED_REPORT_ERROR}` }] };
+        }
       }
       const diff = diffDryRunReports(beforeRes.value, afterRes.value);
       return {

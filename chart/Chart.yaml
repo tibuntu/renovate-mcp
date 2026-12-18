@@ -5,7 +5,7 @@ type: application
 # The chart has its own version, independent of the image's. Bump it by hand
 # in the pull request that changes anything under chart/ and add an entry to
 # chart/CHANGELOG.md.
-version: 1.0.1
+version: 1.1.0
 # The image tag deployed by default (image.tag overrides it). The release
 # pipeline raises it when a new renovate-mcp image is published.
 appVersion: "3.0.2"

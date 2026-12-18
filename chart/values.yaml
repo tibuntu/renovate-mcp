@@ -38,6 +38,9 @@ config:
   maxConcurrentRuns: 2
   # Concurrent repository fetches (RENOVATE_MCP_MAX_CONCURRENT_FETCHES).
   maxConcurrentFetches: 4
+  # Size limit of a dry_run result in bytes (RENOVATE_MCP_MAX_REPORT_BYTES).
+  # A larger result is narrowed, never stored.
+  maxReportBytes: 64000
 
 # Name of an existing Secret, loaded with envFrom. It holds
 # RENOVATE_MCP_AUTH_TOKEN and the platform token (RENOVATE_TOKEN,

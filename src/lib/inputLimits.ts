@@ -17,6 +17,7 @@ export const REPORT_JSON_MAX_BYTES = 10_000_000;
 export const HOST_RULES_MAX_ITEMS = 256;
 export const HOST_RULE_JSON_MAX_BYTES = 64_000;
 export const BASE_BRANCHES_MAX_ITEMS = 50;
+export const PACKAGE_FILES_MAX_ITEMS = 100;
 export const BRANCH_NAME_MAX_BYTES = 256;
 // dry_run's temporary repo copy for local-preset flattening (ADR-0009):
 // checked against the listing and an lstat sum before anything is copied.

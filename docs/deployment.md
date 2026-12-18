@@ -10,7 +10,7 @@ A platform team deploys the service once. People who want to design a Renovate c
 - Read-only by default. `write_config` is not offered; the assistant hands the validated config to the user, who commits it. With a second, write-scoped token the service can instead open a pull request with the config: see [Pull requests](#pull-requests-optional).
 - Local-only `dry_run`: Renovate always runs with `--platform=local` on the fetched copy of `repo`. Remote-platform dry runs are not offered ([ADR-0013](adrs/0013-no-remote-dry-runs-in-service-mode.md)).
 - One home platform. `repo` always names a repository on the platform set by `RENOVATE_PLATFORM` (at `RENOVATE_ENDPOINT` for a self-hosted one).
-- Stateless. No sessions, no caching of repositories, no stored reports. Replicas need no sticky routing.
+- Stateless. No sessions, no caching of repositories, no stored reports: a `dry_run` result over `RENOVATE_MCP_MAX_REPORT_BYTES` is narrowed, not stored ([ADR-0014](adrs/0014-service-mode-large-dry-run-reports.md)). Replicas need no sticky routing.
 
 ## Trust model
 
@@ -41,6 +41,7 @@ Read this before pointing the service at anything.
 | `RENOVATE_MCP_ALLOWED_ORIGINS` | unset | JSON array of accepted `Origin` values. When set, a request carrying another `Origin` is refused, and the listed origins get CORS headers (browser-based clients). |
 | `RENOVATE_MCP_MAX_CONCURRENT_RUNS` | `2` | Dry runs in flight. One more is refused at once with a "busy, retry" `isError`, not queued. |
 | `RENOVATE_MCP_MAX_CONCURRENT_FETCHES` | `4` | Repository fetches in flight. Same refusal behaviour. |
+| `RENOVATE_MCP_MAX_REPORT_BYTES` | `64000` | Size limit of a `dry_run` result, in bytes (4,096 to 10,000,000). A larger result is narrowed to the dependencies with updates, then to an index of package files ([ADR-0014](adrs/0014-service-mode-large-dry-run-reports.md)). |
 | `RENOVATE_PLATFORM` | required | The home platform: github, gitlab, gitea, forgejo or bitbucket. |
 | `RENOVATE_ENDPOINT` | platform's public API | Home API endpoint for a self-hosted platform. Must be `https://`. |
 | existing token variables | | `RENOVATE_TOKEN`, `<PLATFORM>_TOKEN`, `GITHUB_COM_TOKEN`, `RENOVATE_MCP_HOST_TOKENS`, bound to hosts as in [ADR-0008](adrs/0008-host-scoped-credentials.md). The clone uses the platform token for the home host; `GITHUB_COM_TOKEN` never clones. With no token the clone is anonymous, which works for public repositories. |
@@ -217,6 +218,7 @@ The chart fails to render without `config.platform`, and the pod refuses to star
 | `config.allowUnauthenticated` | `false` | `RENOVATE_MCP_ALLOW_UNAUTHENTICATED`. Only behind other access control. |
 | `config.maxConcurrentRuns` | `2` | `RENOVATE_MCP_MAX_CONCURRENT_RUNS`. |
 | `config.maxConcurrentFetches` | `4` | `RENOVATE_MCP_MAX_CONCURRENT_FETCHES`. |
+| `config.maxReportBytes` | `64000` | `RENOVATE_MCP_MAX_REPORT_BYTES`. |
 | `existingSecret` | `""` | Secret loaded with `envFrom`: the bearer token, the platform token and, to enable pull requests, `RENOVATE_MCP_WRITE_TOKEN`. |
 | `extraEnv` | `[]` | Extra container env entries, rendered last (see [Proxies and private CAs](#proxies-and-private-cas)). |
 | `extraVolumes` | `[]` | Extra pod volumes, rendered verbatim (for example a CA ConfigMap). |

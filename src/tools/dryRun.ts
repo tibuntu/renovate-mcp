@@ -52,9 +52,12 @@ import {
 } from "../lib/dryRunProgress.js";
 import { classifyReportProblem } from "../lib/runtimeWarnings.js";
 import { collectReportUpgrades, readArray, readRecord } from "../lib/dryRunDiff.js";
+import { REPORT_SCOPES, omittedReport, selectReport, selectsAll } from "../lib/reportScope.js";
 import {
   BASE_BRANCHES_MAX_ITEMS,
   BRANCH_NAME_MAX_BYTES,
+  PACKAGE_FILES_MAX_ITEMS,
+  PATH_MAX_BYTES,
   HOST_RULES_MAX_ITEMS,
   configRecord,
   endpointString,
@@ -172,10 +175,11 @@ const STDIO_DESCRIPTION =
   "Run Renovate in dry-run mode to preview what it would do: no PRs opened, no git pushes. Returns the structured JSON report plus a top-level `ok` boolean, false when the CLI failed or the report records a validation or error-level problem, even with exit code 0.\n\nRuns `--platform=local` against `repoPath` by default (effective platform: `platform` input, else `RENOVATE_PLATFORM`, else `local`; `platformSource` says which of the three applied). `local>` presets are flattened first with Renovate's own resolver in a temporary copy of the tracked files; pass `presetPlatform` when the route cannot be derived from the origin remote. Pass `configContent` to run a draft config without writing it (local runs only). Pass `platform`, `endpoint` and `repository` to run against a remote GitHub or GitLab repository; `baseBranches` applies only there.\n\nLarge reports exceed most clients' response cap. Pass `reportOutputPath` to write the report to a file and get `{ reportPath, repoCount, updateCount }` back, which `dry_run_diff` accepts as `{ reportPath }`.\n\nTokens are host-scoped and read from the MCP server's env; an inline `token` or `hostRules` credential works but lands in the transcript and adds a warning. Registry credentials must be set on the MCP server process, not your shell. When a lookup cannot authenticate, Renovate often reports 0 updates without an error; detected auth failures are listed under `problems`. Full reference: docs/tools.md#dry_run.";
 
 const SERVICE_DESCRIPTION =
-  "Run Renovate in dry-run mode to preview what it would do: no PRs opened, no git pushes. Returns the structured JSON report inline plus a top-level `ok` boolean, false when the CLI failed or the report records a validation or error-level problem, even with exit code 0.\n\nAlways runs `--platform=local` on a fresh copy of `repo` (an `owner/repo` on this service's allowlist, fetched at `ref` or its default branch). `local>` presets are flattened first with Renovate's own resolver. Pass `configContent` to run a draft config without writing it; to try a config that lives on a branch, pass that branch as `ref`.\n\nTokens and routing are set on the server and never taken from a call. Large reports may exceed the client's response cap. The service runs a limited number of dry runs at once and refuses a call over the limit with `Service is busy`; retry shortly. When a lookup cannot authenticate, Renovate often reports 0 updates without an error; detected auth failures are listed under `problems`. Full reference: docs/tools.md#dry_run.";
+  "Run Renovate in dry-run mode to preview what it would do: no PRs opened, no git pushes. Returns the structured JSON report inline plus a top-level `ok` boolean, false when the CLI failed or the report records a validation or error-level problem, even with exit code 0.\n\nAlways runs `--platform=local` on a fresh copy of `repo` (an `owner/repo` on this service's allowlist, fetched at `ref` or its default branch). `local>` presets are flattened first with Renovate's own resolver. Pass `configContent` to run a draft config without writing it; to try a config that lives on a branch, pass that branch as `ref`.\n\nTokens and routing are set on the server and never taken from a call. A result over the service's size limit is cut to `reportScope: \"updates\"`, then to an index of package files to pick `packageFiles` from. The service runs a limited number of dry runs at once and refuses a call over the limit with `Service is busy`; retry shortly. When a lookup cannot authenticate, Renovate often reports 0 updates without an error; detected auth failures are listed under `problems`. Full reference: docs/tools.md#dry_run.";
 
 export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE): void {
   const service = mode.kind === "service";
+  const maxReportBytes = mode.kind === "service" ? mode.service.config.maxReportBytes : Infinity;
   const inputSchema = toolInput(mode, {
     ...repoFields(
       mode,
@@ -199,6 +203,19 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
       .max(15 * 60_000)
       .default(5 * 60_000)
       .describe("Max wait time in ms (default 5 minutes, capped at 15)"),
+    reportScope: z
+      .enum(REPORT_SCOPES)
+      .default("all")
+      .describe(
+        "`all` (default), or `updates`: only deps with an update or a lookup warning",
+      ),
+    packageFiles: z
+      .array(z.string().min(1).max(PATH_MAX_BYTES))
+      .max(PACKAGE_FILES_MAX_ITEMS)
+      .optional()
+      .describe(
+        "Return only these package files (paths as in the report; a trailing `/` matches a directory); Renovate still scans every file",
+      ),
     ...stdioOnly(mode, {
         platform: z
           .enum(DRY_RUN_PLATFORMS)
@@ -226,7 +243,7 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
             "Optional per-invocation Renovate hostRules for private registry auth. Written after the env-token host rules to a mode-0600 temp file that is passed via the RENOVATE_CONFIG_FILE env var (RENOVATE_ADDITIONAL_CONFIG_FILE when the operator already set RENOVATE_CONFIG_FILE; refused when both are set) and deleted after the run. Token/password values are scrubbed from any log output this tool returns. Appended to (not replacing) any hostRules declared in the repo's own config.",
           ),
         reportOutputPath: pathString(
-          "Optional absolute path to copy the structured Renovate report to (created fresh with mode 0600 — the path must not already exist, or the call fails with `already exists` rather than overwriting). When set, `summary.report` is replaced by `{ reportPath, repoCount, updateCount }` so the inline response stays under MCP response-content caps. Use this — together with `dry_run_diff`'s `{ reportPath }` input — when the full inline report would exceed the harness truncation threshold (≈75 KB on Claude Desktop). `warnings`/`problems`/`reportErrors`/`environmentWarnings` always stay inline regardless.",
+          "Optional absolute path to copy the structured Renovate report to (created with mode 0600; must not exist yet). When set, `summary.report` is replaced by `{ reportPath, repoCount, updateCount }` so the inline response stays under MCP response-content caps. Pair with `dry_run_diff`'s `{ reportPath }` input when the inline report would exceed a client's cap (≈75 KB on Claude Desktop). `warnings`/`problems`/`reportErrors`/`environmentWarnings` always stay inline regardless.",
         ).optional(),
         baseBranches: z
           .array(z.string().min(1).max(BRANCH_NAME_MAX_BYTES))
@@ -275,6 +292,8 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
         readConfigFromBaseBranch,
         presetPlatform,
         configContent,
+        reportScope,
+        packageFiles,
       }: Input & { repoPath: string },
       ctx: ServerContext | undefined,
       label: string = repoPath,
@@ -801,9 +820,13 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
         } catch {
           // no report produced (e.g., renovate errored before writing)
         }
+        // Problems are collected from the whole report below; the selection only narrows what is returned.
+        const fullReport = report;
+        const selection = { scope: reportScope, packageFiles };
+        report = selectReport(report, selection);
 
         const { fatal: reportErrors, environment: environmentWarnings } =
-          collectReportProblems(report);
+          collectReportProblems(fullReport);
 
         // If `reportOutputPath` was provided, write the structured report
         // to disk and collapse the inline payload to a small descriptor so
@@ -852,6 +875,7 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
           effectivePlatform,
           configSource: configContent ? "input" : "repo",
           ...(flattened ?? {}),
+          ...(selectsAll(selection) ? {} : { reportScope, ...(packageFiles?.length ? { packageFiles } : {}) }),
           report: reportSummary,
         };
 
@@ -929,13 +953,35 @@ export function registerDryRun(server: McpServer, mode: ServerMode = STDIO_MODE)
           );
         }
 
+        let text = JSON.stringify(summary, null, 2);
+        // Service mode stores no report, so one over the client's limit is narrowed, not
+        // parked (ADR-0014): first to the deps with updates, then to an index of package files.
+        if (service && report && Buffer.byteLength(text) > maxReportBytes) {
+          const fullBytes = Buffer.byteLength(text);
+          const notes: string[] = [];
+          if (reportScope === "all") {
+            summary.report = selectReport(report, { scope: "updates", packageFiles });
+            summary.reportScope = "updates";
+            if (packageFiles?.length) summary.packageFiles = packageFiles;
+            text = JSON.stringify(summary, null, 2);
+            notes.push(
+              `The full report (${fullBytes} bytes) is over this service's limit of ${maxReportBytes} bytes, so only dependencies with an update or a lookup warning are returned (\`reportScope: "updates"\`).`,
+            );
+          }
+          if (Buffer.byteLength(text) > maxReportBytes) {
+            summary.report = omittedReport(report, fullBytes, maxReportBytes);
+            notes.splice(
+              0,
+              notes.length,
+              `The report is over this service's limit of ${maxReportBytes} bytes even with \`reportScope: "updates"\`, so it is left out. \`report.packageFiles\` lists the package files with the most updates first; run dry_run again with \`packageFiles\` set to some of them.`,
+            );
+          }
+          summary.warnings = [...notes, ...((summary.warnings as unknown[] | undefined) ?? [])];
+          text = JSON.stringify(summary, null, 2);
+        }
+
         return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify(summary, null, 2),
-            },
-          ],
+          content: [{ type: "text", text }],
           isError: !summary.ok,
         };
       } catch (err) {

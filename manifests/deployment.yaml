@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/instance: renovate-mcp
     app.kubernetes.io/version: "3.0.2"
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: "renovate-mcp-1.0.1"
+    helm.sh/chart: "renovate-mcp-1.1.0"
 spec:
   replicas: 1
   selector:
@@ -53,6 +53,8 @@ spec:
               value: "2"
             - name: RENOVATE_MCP_MAX_CONCURRENT_FETCHES
               value: "4"
+            - name: RENOVATE_MCP_MAX_REPORT_BYTES
+              value: "64000"
           envFrom:
             - secretRef:
                 name: renovate-mcp

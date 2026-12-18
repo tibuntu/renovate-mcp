@@ -77,6 +77,7 @@ export function testRuntime(
     allowedRepos,
     maxConcurrentRuns: 2,
     maxConcurrentFetches: 4,
+    maxReportBytes: 64_000,
     platform: "github",
     cloneBaseUrl: baseUrl,
     apiBaseUrl: "https://api.github.com",

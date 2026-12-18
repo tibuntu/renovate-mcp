@@ -77,6 +77,8 @@ spec:
               value: {{ .Values.config.maxConcurrentRuns | quote }}
             - name: RENOVATE_MCP_MAX_CONCURRENT_FETCHES
               value: {{ .Values.config.maxConcurrentFetches | quote }}
+            - name: RENOVATE_MCP_MAX_REPORT_BYTES
+              value: {{ .Values.config.maxReportBytes | quote }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

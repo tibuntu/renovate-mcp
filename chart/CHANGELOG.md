@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- New value `config.maxReportBytes` (`RENOVATE_MCP_MAX_REPORT_BYTES`, default 64000): the size limit of a `dry_run` result. Takes effect with the first renovate-mcp release that reads it; older images ignore the variable.
+
 ## 1.0.1
 
 - Deploy renovate-mcp 3.0.2 by default.

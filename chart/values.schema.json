@@ -27,7 +27,8 @@
       "additionalProperties": false,
       "required": [
         "platform", "endpoint", "allowedRepos", "allowedHosts", "allowedOrigins",
-        "allowUnauthenticated", "maxConcurrentRuns", "maxConcurrentFetches"
+        "allowUnauthenticated", "maxConcurrentRuns", "maxConcurrentFetches",
+        "maxReportBytes"
       ],
       "properties": {
         "platform": {
@@ -41,7 +42,8 @@
         "allowedOrigins": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "allowUnauthenticated": { "type": "boolean" },
         "maxConcurrentRuns": { "type": "integer", "minimum": 1 },
-        "maxConcurrentFetches": { "type": "integer", "minimum": 1 }
+        "maxConcurrentFetches": { "type": "integer", "minimum": 1 },
+        "maxReportBytes": { "type": "integer", "minimum": 4096, "maximum": 10000000 }
       }
     },
     "existingSecret": { "type": "string" },
