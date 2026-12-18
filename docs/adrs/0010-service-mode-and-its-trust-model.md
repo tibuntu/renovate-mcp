@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-15
 
-**Status:** Accepted. Amended by [ADR-0012](0012-service-mode-pull-requests.md): with a separate write token, `write_config` is registered in service mode and opens pull requests.
+**Status:** Accepted. Amended by [ADR-0012](0012-service-mode-pull-requests.md): with a separate write token, `write_config` is registered in service mode and opens pull requests. [ADR-0013](0013-no-remote-dry-runs-in-service-mode.md) settles the deferred remote-platform dry runs: they stay out of service mode.
 
 ## Context
 

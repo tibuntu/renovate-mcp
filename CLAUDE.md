@@ -50,6 +50,7 @@ Two tsconfigs: the root `tsconfig.json` includes both `src/` and `test/` and is 
 - Repositories reach service mode only through `src/lib/repoFetch.ts`. Symlinks are never materialised.
 - The allowlist is checked before any repository fetch. It is not a boundary for preset fetches; the shared token's scope is.
 - Service-mode tool results contain no server path.
+- Service-mode `dry_run` runs `--platform=local` only. Nothing in service mode executes fetched content: no remote-platform run, no artifact updates (ADR-0013).
 - Service mode registers `write_config` only with `RENOVATE_MCP_WRITE_TOKEN`. That token is never a read token and never reads: `src/lib/repoPublish.ts` is its only reader, for the push of the service's own branch and the pull-request API calls (find, open, update) to the env home platform.
 - Service-mode `write_config` changes one Renovate config file on the server-named branch for the base branch (`branchFor`) and reuses the open pull request from it. No `force`, no caller-named branch, no push to any other ref. The branch is replaced only under a lease on a tip that is the service's own single commit.
 - Integration tests use real stdio sessions and fake binaries. No `vi.mock` of `child_process`.
@@ -66,7 +67,7 @@ Two tsconfigs: the root `tsconfig.json` includes both `src/` and `test/` and is 
 | `preview_custom_manager` | ADR-0003, `docs/tools.md#preview_custom_manager`, `docs/architecture.md#jsonata-worker-isolation` |
 | `suggest_presets` | ADR-0005 |
 | Tokens, hosts, `endpoint`, `platform` | ADR-0008, `docs/security.md` |
-| Service mode, `serve`, `repoFetch`, the allowlist | ADR-0010, `docs/deployment.md`, `docs/security.md` |
+| Service mode, `serve`, `repoFetch`, the allowlist | ADR-0010, ADR-0013, `docs/deployment.md`, `docs/security.md` |
 | Service-mode `write_config`, `repoPublish`, the write token | ADR-0012, `docs/security.md#service-mode-the-write-token`, `docs/tools.md#service-mode-a-pull-request` |
 | `dry_run` | ADR-0009, `docs/tools.md#dry_run`, `docs/operations.md` |
 | Presets, options, managers, datasources data | `docs/architecture.md#preset-catalogue`, `docs/development.md#snapshot-files` |

@@ -15,12 +15,12 @@ Smaller items surfaced during recent work that haven't been scheduled yet:
 Deferred from the 3.0.0 service-mode release:
 
 - **Large dry-run reports.** Reports are inline only, so one beyond a client's response limit cannot be returned. Options are server-side report handles with expiry, or pagination. See [#548](https://github.com/tibuntu/renovate-mcp/issues/548).
-- **Remote-platform dry runs.** `dry_run` runs `platform=local` on the fetched copy, so branch verdicts such as `pending` or `needs-approval` are unavailable. This needs the allowlist applied to Renovate's own repository argument. See [#549](https://github.com/tibuntu/renovate-mcp/issues/549).
 - **Per-user authorization.** Everyone who can reach the service sees what the shared token sees. Per-user login against the platform would be needed once the token must see more than its callers. See [#550](https://github.com/tibuntu/renovate-mcp/issues/550).
 - **Hosted chat connectors (OAuth, CORS).** Version 3 targets clients that can send an `Authorization` header. Hosted connectors need an OAuth flow and CORS handling. See [#551](https://github.com/tibuntu/renovate-mcp/issues/551).
 
 ## Parked (deliberately not planned)
 
+- **Remote-platform dry runs in service mode.** The branch verdicts they would add (`pending`, `needs-approval`, …) need a `full` run, and a `full` dry run executes repository content next to the service's credentials. Parked until a run can be isolated; until then a report from a real run is passed inline. See [ADR-0013](adrs/0013-no-remote-dry-runs-in-service-mode.md) and [#549](https://github.com/tibuntu/renovate-mcp/issues/549).
 - **Per-rule lint suppression** for `lint_config` findings.
 - **npm-hosted presets in `resolve_config`.** They would need a registry fetch plus tarball extraction, and `dry_run` already resolves them through the Renovate CLI. Every git-hosted source is covered: `github>` / `gitlab>` / `gitea>` / `forgejo>` directly, Bitbucket Cloud through `local>` + `platform: "bitbucket"` — see [#419](https://github.com/tibuntu/renovate-mcp/issues/419).
 - **Full Handlebars templating** (helpers, conditionals) in `preview_custom_manager` — it implements `{{groupName}}` substitution only, by design; see [`docs/tools.md`](tools.md#preview_custom_manager).
