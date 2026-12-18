@@ -5,9 +5,9 @@ metadata:
   labels:
     app.kubernetes.io/name: renovate-mcp
     app.kubernetes.io/instance: renovate-mcp
-    app.kubernetes.io/version: "3.0.2"
+    app.kubernetes.io/version: "3.1.0"
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: "renovate-mcp-1.1.0"
+    helm.sh/chart: "renovate-mcp-1.1.1"
 spec:
   type: ClusterIP
   selector:
