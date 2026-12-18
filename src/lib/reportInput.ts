@@ -1,6 +1,7 @@
 import { createReadStream, promises as fs } from "node:fs";
 import { createInterface } from "node:readline";
 import { isRecord } from "./util.js";
+import { OMITTED_REPORT_ERROR, isOmittedReport } from "./reportScope.js";
 
 type Loaded = { ok: true; value: unknown } | { ok: false; error: string };
 
@@ -164,5 +165,6 @@ export async function resolveReportInput(
       ? await readReportPath(reportPath)
       : { ok: true as const, value: input.report };
   if (!loaded.ok) return loaded;
+  if (isOmittedReport(loaded.value)) return { ok: false, error: OMITTED_REPORT_ERROR };
   return { ok: true, value: loaded.value, source: input.logPath ? "logPath" : reportPath ? "reportPath" : "inline" };
 }

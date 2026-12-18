@@ -50,6 +50,7 @@ Two tsconfigs: the root `tsconfig.json` includes both `src/` and `test/` and is 
 - Repositories reach service mode only through `src/lib/repoFetch.ts`. Symlinks are never materialised.
 - The allowlist is checked before any repository fetch. It is not a boundary for preset fetches; the shared token's scope is.
 - Service-mode tool results contain no server path.
+- Service mode stores no report. A `dry_run` result over `RENOVATE_MCP_MAX_REPORT_BYTES` is narrowed (`updates`, then an index), not parked for later (ADR-0014).
 - Service-mode `dry_run` runs `--platform=local` only. Nothing in service mode executes fetched content: no remote-platform run, no artifact updates (ADR-0013).
 - Service mode registers `write_config` only with `RENOVATE_MCP_WRITE_TOKEN`. That token is never a read token and never reads: `src/lib/repoPublish.ts` is its only reader, for the push of the service's own branch and the pull-request API calls (find, open, update) to the env home platform.
 - Service-mode OAuth (ADR-0014) is opt-in and stateless: every client id, code and token is a sealed blob (`src/lib/oauthSeal.ts`), and nothing is stored beyond the per-replica set of redeemed codes. A client registers only redirect URIs on `RENOVATE_MCP_OAUTH_REDIRECT_URIS`. The upstream is reached only at hosts from server configuration. The static bearer path stays unchanged next to it.
@@ -68,10 +69,10 @@ Two tsconfigs: the root `tsconfig.json` includes both `src/` and `test/` and is 
 | `preview_custom_manager` | ADR-0003, `docs/tools.md#preview_custom_manager`, `docs/architecture.md#jsonata-worker-isolation` |
 | `suggest_presets` | ADR-0005 |
 | Tokens, hosts, `endpoint`, `platform` | ADR-0008, `docs/security.md` |
-| Service mode, `serve`, `repoFetch`, the allowlist | ADR-0010, ADR-0013, `docs/deployment.md`, `docs/security.md` |
+| Service mode, `serve`, `repoFetch`, the allowlist | ADR-0010, ADR-0013, ADR-0014, `docs/deployment.md`, `docs/security.md` |
 | Service-mode OAuth, CORS, `oauthServer`, `oauthUpstream`, `oauthSeal` | ADR-0014, `docs/security.md#service-mode-oauth-for-hosted-connectors`, `docs/deployment.md#hosted-connectors-oauth` |
 | Service-mode `write_config`, `repoPublish`, the write token | ADR-0012, `docs/security.md#service-mode-the-write-token`, `docs/tools.md#service-mode-a-pull-request` |
-| `dry_run` | ADR-0009, `docs/tools.md#dry_run`, `docs/operations.md` |
+| `dry_run` | ADR-0009, ADR-0014, `docs/tools.md#dry_run`, `docs/operations.md` |
 | Presets, options, managers, datasources data | `docs/architecture.md#preset-catalogue`, `docs/development.md#snapshot-files` |
 | CI, weekly drift run, releases | `docs/development.md` |
 | MCP SDK registration forms | `docs/architecture.md#mcp-sdk-conventions` |

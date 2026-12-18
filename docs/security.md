@@ -70,6 +70,7 @@ The service refuses to start (exit 1, one line on stderr, never listens) when `R
 | `RENOVATE_MCP_ALLOWED_ORIGINS` | unset | JSON array of accepted `Origin` values. When set, a request carrying another `Origin` is refused, and the listed origins get CORS headers (never with credentials). |
 | `RENOVATE_MCP_MAX_CONCURRENT_RUNS` | `2` | Dry runs in flight. One more is refused at once with a "busy, retry" `isError`, not queued. |
 | `RENOVATE_MCP_MAX_CONCURRENT_FETCHES` | `4` | Repository fetches in flight. Same refusal behaviour. |
+| `RENOVATE_MCP_MAX_REPORT_BYTES` | `64000` | Size limit of a `dry_run` result, in bytes. A larger result is narrowed, never stored. |
 | `RENOVATE_PLATFORM` | required | The home platform. `repo` names a repository there. |
 | `RENOVATE_ENDPOINT` | platform's public API | Home API endpoint for a self-hosted platform. |
 | existing token variables | | Unchanged: `RENOVATE_TOKEN`, `<PLATFORM>_TOKEN`, `GITHUB_COM_TOKEN`, `RENOVATE_MCP_HOST_TOKENS`. |

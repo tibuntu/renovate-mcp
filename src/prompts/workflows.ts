@@ -67,7 +67,7 @@ function serviceDebug(handoff: string, repo: string, depName?: string) {
       depName
         ? `3. Call test_package_rules with repo and depName "${depName}" (plus any other known fields: datasource, manager, currentValue, newValue, newVersion, updateType, …) to see which packageRules match this hypothetical dependency and what each contributes. Treat its \`rendered\` block as a preview and read its missingTemplateVariables before quoting a name.`
         : "3. Ask the user which dependency to investigate (and any known fields: datasource, manager, currentValue, newValue, newVersion, updateType, …), then call test_package_rules with repo and those fields. Treat its `rendered` block as a preview and read its missingTemplateVariables before quoting a name.",
-      `4. Call dry_run with repo "${repo}" to get the real Renovate report.`,
+      `4. Call dry_run with repo "${repo}" to get the real Renovate report. On a large repository the service may narrow it (warnings say so) or leave it out with an index of package files: then call dry_run again with packageFiles set to the file(s) that hold the dependency.`,
       "5. Call annotate_dry_run, passing the `report` from that result (plus repo), to attribute each proposed update to the packageRules that caused it, and flag rules that never matched.",
       `6. Call explain_dependency, passing the \`report\` from that result, ${dep} and repo, to see whether the dependency was found at all, its skipReason, proposed updates, warnings and the rules that matched it.`,
       "7. State the verdict: name the exact packageRules index/indices and matcher(s) that decided the outcome, explain any skipReason, and call out any rulesNeverMatched that look like dead rules.",

@@ -1,6 +1,7 @@
 import { minimatch } from "minimatch";
 import { HOSTED_PLATFORMS, type HostedPlatform } from "./gitRemote.js";
 import { PUBLIC_API_BASE, PUBLIC_HOST, parseHostTokens } from "./hostTokens.js";
+import { REPORT_JSON_MAX_BYTES } from "./inputLimits.js";
 
 /** The variable holding the write-scoped token. Never a read token: see `writeAccess`. */
 export const WRITE_TOKEN_ENV = "RENOVATE_MCP_WRITE_TOKEN";
@@ -40,6 +41,7 @@ export interface ServiceConfig {
   allowedOrigins?: string[]; // RENOVATE_MCP_ALLOWED_ORIGINS; absent when unset
   maxConcurrentRuns: number; // default 2, positive integer
   maxConcurrentFetches: number; // default 4, positive integer
+  maxReportBytes: number; // default 64,000: a dry_run result over it is narrowed (ADR-0014)
   platform: HostedPlatform; // RENOVATE_PLATFORM, one of HOSTED_PLATFORMS
   cloneBaseUrl: string; // https origin (+ path prefix), no trailing slash
   apiBaseUrl: string; // https API base of the home platform, no trailing slash
@@ -109,6 +111,8 @@ export function loadServiceConfig(
   if (!runs.ok) return runs;
   const fetches = intVar(env, "RENOVATE_MCP_MAX_CONCURRENT_FETCHES", 4, 1, Number.MAX_SAFE_INTEGER);
   if (!fetches.ok) return fetches;
+  const reportBytes = intVar(env, "RENOVATE_MCP_MAX_REPORT_BYTES", 64_000, 4_096, REPORT_JSON_MAX_BYTES);
+  if (!reportBytes.ok) return reportBytes;
 
   const repos = listVar(env, "RENOVATE_MCP_ALLOWED_REPOS");
   if (!repos.ok) return repos;
@@ -137,6 +141,7 @@ export function loadServiceConfig(
     allowedRepos: repos.value ?? [],
     maxConcurrentRuns: runs.value,
     maxConcurrentFetches: fetches.value,
+    maxReportBytes: reportBytes.value,
     platform: platform as HostedPlatform,
     cloneBaseUrl: clone,
     apiBaseUrl: apiBaseUrl(platform as HostedPlatform, endpoint),
