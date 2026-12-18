@@ -1,5 +1,29 @@
 # Changelog
 
+## [3.1.0](https://github.com/tibuntu/renovate-mcp/compare/v3.0.2...v3.1.0) (2026-12-18)
+
+
+### Features
+
+* **check_setup:** opt-in probe for whether the service token can read a repo ([3c6a292](https://github.com/tibuntu/renovate-mcp/commit/3c6a2927a8e40975ca29fc64e61486fe4601982c)), refs [#555](https://github.com/tibuntu/renovate-mcp/issues/555)
+* **service:** narrow dry_run reports that exceed the size limit ([9bc2e1c](https://github.com/tibuntu/renovate-mcp/commit/9bc2e1c33a267f4197d8c002d6231fc0de39e89e)), refs [#548](https://github.com/tibuntu/renovate-mcp/issues/548)
+* **service:** OAuth sign-in and CORS for hosted chat connectors ([9172da0](https://github.com/tibuntu/renovate-mcp/commit/9172da061cf1682855163735853c0ec70eaa28bc)), refs [#551](https://github.com/tibuntu/renovate-mcp/issues/551)
+* **service:** open and update a pull request from write_config ([7b074cc](https://github.com/tibuntu/renovate-mcp/commit/7b074cccdfeb82a36f5d77448d13f65a9770d60d)), refs [#547](https://github.com/tibuntu/renovate-mcp/issues/547)
+
+
+### Bug Fixes
+
+* **check_setup:** keep the probe opt-in in prompts and instructions ([adc7b18](https://github.com/tibuntu/renovate-mcp/commit/adc7b185e9af35cf2256f49ee8487f754c3a7618)), refs [#555](https://github.com/tibuntu/renovate-mcp/issues/555)
+* **check_setup:** report an empty repository as readable and empty ([23e76da](https://github.com/tibuntu/renovate-mcp/commit/23e76da2c5bfbfd9b55a2d1664c7c54457e43592)), refs [#555](https://github.com/tibuntu/renovate-mcp/issues/555)
+* **deps:** restore renovate's nested path-scurry in lockfile ([dfef4eb](https://github.com/tibuntu/renovate-mcp/commit/dfef4eb304c6198d4576e1e2829f9943f77fbcca))
+* **deps:** update dependency @modelcontextprotocol/server to v2.6.0 ([76d49eb](https://github.com/tibuntu/renovate-mcp/commit/76d49eb6d73fb11ab8bfc59fe41ac0175c7e008f))
+* **deps:** update dependency ignore to v7.0.18 ([f51419d](https://github.com/tibuntu/renovate-mcp/commit/f51419db1494df3e723fabe3f850af03a518f1fa))
+* **deps:** update dependency minimatch to v11.0.18 ([aca5bb7](https://github.com/tibuntu/renovate-mcp/commit/aca5bb7d20aa4ba7999be1869ad6cca1736a8217))
+* **deps:** update dependency modelcontextprotocol/registry to v1.8.34 ([a982cb4](https://github.com/tibuntu/renovate-mcp/commit/a982cb4537e2fd479a56f305e25c34ce22c101c5))
+* **deps:** update dependency modelcontextprotocol/registry to v1.8.36 ([5f22428](https://github.com/tibuntu/renovate-mcp/commit/5f22428219ef34243bebb4b386056e9d25216777))
+* **deps:** update dependency modelcontextprotocol/registry to v1.8.37 ([df5fd54](https://github.com/tibuntu/renovate-mcp/commit/df5fd5400392e078a8b5e7eb7b88d78c7dfc5cdd))
+* **serve:** compare the bearer token without hashing it ([7fd0d23](https://github.com/tibuntu/renovate-mcp/commit/7fd0d2363f676f199fa9133fd9b5f77a9beecbd6))
+
 ## [3.0.2](https://github.com/tibuntu/renovate-mcp/compare/v3.0.1...v3.0.2) (2026-12-16)
 
 
