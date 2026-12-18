@@ -165,7 +165,7 @@ const local = ownBranch
 if (!probe && !local && !args.includes("clone")) process.exit(0);
 const env = {};
 for (const [k, v] of Object.entries(process.env)) if (k.startsWith("GIT_")) env[k] = v;
-const leaked = ["RENOVATE_MCP_WRITE_TOKEN", "RENOVATE_MCP_AUTH_TOKEN"].filter((k) => k in process.env);
+const leaked = ["RENOVATE_MCP_WRITE_TOKEN", "RENOVATE_MCP_AUTH_TOKEN", "RENOVATE_MCP_OAUTH_CLIENT_SECRET", "RENOVATE_MCP_OAUTH_SIGNING_KEY"].filter((k) => k in process.env);
 if (process.env.FAKE_GIT_DUMP) fs.appendFileSync(process.env.FAKE_GIT_DUMP, JSON.stringify({ argv: args, env, leaked }) + "\\n");
 if (local) {
   let control = {};

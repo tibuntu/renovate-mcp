@@ -193,9 +193,16 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
     // would otherwise outlive it.
     const child = spawn(cmd, args, {
       cwd: opts.cwd ?? scratchCwd,
-      // The service bearer token and the write token are ours alone; no child gets them
+      // The service bearer token, the write token and the OAuth secrets are ours alone; no child gets them
       // (a push carries the write token as a git config header, not under this name).
-      env: { ...process.env, ...opts.env, RENOVATE_MCP_AUTH_TOKEN: undefined, RENOVATE_MCP_WRITE_TOKEN: undefined },
+      env: {
+        ...process.env,
+        ...opts.env,
+        RENOVATE_MCP_AUTH_TOKEN: undefined,
+        RENOVATE_MCP_WRITE_TOKEN: undefined,
+        RENOVATE_MCP_OAUTH_CLIENT_SECRET: undefined,
+        RENOVATE_MCP_OAUTH_SIGNING_KEY: undefined,
+      },
       stdio: ["pipe", "pipe", "pipe"],
       detached: true,
     });
