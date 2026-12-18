@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
@@ -23,11 +23,25 @@ import { checkSetup } from "./lib/setupCheck.js";
 
 export const SERVICE_BODY_MAX_BYTES = 2 * REPORT_JSON_MAX_BYTES + 1_048_576; // dry_run_diff carries two reports
 
-const sha256 = (s: string) => createHash("sha256").update(s).digest();
+/**
+ * Constant-time equality for secrets of any length: both sides are copied into
+ * zero-filled buffers of the longer length, so `timingSafeEqual` always runs
+ * over the same number of bytes and the length check comes after it.
+ */
+function secretEquals(given: string, expected: string): boolean {
+  const a = Buffer.from(given, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  const len = Math.max(a.length, b.length, 1);
+  const pa = Buffer.alloc(len);
+  const pb = Buffer.alloc(len);
+  a.copy(pa);
+  b.copy(pb);
+  return timingSafeEqual(pa, pb) && a.length === b.length;
+}
 
 function bearerMatches(header: string | undefined, token: string): boolean {
   const m = /^Bearer (.+)$/i.exec(header ?? "");
-  return m !== null && timingSafeEqual(sha256(m[1]!), sha256(token));
+  return m !== null && secretEquals(m[1]!, token);
 }
 
 /**
