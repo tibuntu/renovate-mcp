@@ -10,7 +10,15 @@ import { logError } from "./lib/log.js";
 import { formatMissingBinaryError, gitBin, installExitHooks, run } from "./lib/renovateCli.js";
 import { gitVersionError } from "./lib/repoFetch.js";
 import type { ServerMode } from "./lib/serverMode.js";
-import { createLimiter, loadServiceConfig, WRITE_TOKEN_ENV, type ServiceConfig } from "./lib/serviceConfig.js";
+import { createOAuthServer, OAUTH_CORS_PATHS, type OAuthServer } from "./lib/oauthServer.js";
+import {
+  createLimiter,
+  loadServiceConfig,
+  OAUTH_CLIENT_SECRET_ENV,
+  OAUTH_SIGNING_KEY_ENV,
+  WRITE_TOKEN_ENV,
+  type ServiceConfig,
+} from "./lib/serviceConfig.js";
 import { checkSetup } from "./lib/setupCheck.js";
 
 export const SERVICE_BODY_MAX_BYTES = 2 * REPORT_JSON_MAX_BYTES + 1_048_576; // dry_run_diff carries two reports
@@ -22,8 +30,12 @@ function bearerMatches(header: string | undefined, token: string): boolean {
   return m !== null && timingSafeEqual(sha256(m[1]!), sha256(token));
 }
 
-/** Host, Origin and bearer checks for `/mcp`; a Response refuses the request, undefined lets it through. */
-function refuse(request: Request, config: ServiceConfig): Response | undefined {
+/**
+ * Host and Origin checks for every path but the health endpoints, then the
+ * bearer check for `/mcp`: the static token or, with OAuth, an access token
+ * the service issued. A Response refuses the request, undefined lets it through.
+ */
+function refuse(request: Request, pathname: string, config: ServiceConfig, oauth: OAuthServer | undefined): Response | undefined {
   if (config.allowedHosts) {
     const res = hostHeaderValidationResponse(request, config.allowedHosts);
     if (res) return res;
@@ -32,10 +44,31 @@ function refuse(request: Request, config: ServiceConfig): Response | undefined {
   if (config.allowedOrigins && origin !== null && !config.allowedOrigins.includes(origin)) {
     return new Response("Origin not allowed\n", { status: 403 });
   }
-  if (config.authToken && !bearerMatches(request.headers.get("authorization") ?? undefined, config.authToken)) {
-    return new Response("Unauthorized\n", { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
-  }
-  return undefined;
+  // A CORS preflight carries no credentials; it is answered without a bearer check.
+  if (pathname !== "/mcp" || request.method === "OPTIONS" || (!config.authToken && !oauth)) return undefined;
+  const authorization = request.headers.get("authorization");
+  if (config.authToken && bearerMatches(authorization ?? undefined, config.authToken)) return undefined;
+  if (oauth?.verify(authorization)) return undefined;
+  const challenge = oauth ? oauth.challenge(authorization !== null) : "Bearer";
+  return new Response("Unauthorized\n", { status: 401, headers: { "WWW-Authenticate": challenge } });
+}
+
+const CORS_PREFLIGHT = {
+  "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
+  "access-control-allow-headers": "Authorization, Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID",
+  "access-control-max-age": "600",
+};
+
+/** CORS for a browser-based client: only for an origin on RENOVATE_MCP_ALLOWED_ORIGINS, never with credentials. */
+function corsHeaders(request: Request, pathname: string, config: ServiceConfig): Record<string, string> {
+  const origin = request.headers.get("origin");
+  if (origin === null || !config.allowedOrigins?.includes(origin)) return {};
+  if (pathname !== "/mcp" && !OAUTH_CORS_PATHS.has(pathname)) return {};
+  return {
+    "access-control-allow-origin": origin,
+    "access-control-expose-headers": "Mcp-Session-Id, Mcp-Protocol-Version, WWW-Authenticate",
+    vary: "Origin",
+  };
 }
 
 /** node:http → web Request; the signal aborts when the client goes away before the response ends. */
@@ -57,8 +90,10 @@ function toWebRequest(req: http.IncomingMessage, res: http.ServerResponse): Requ
   } as RequestInit);
 }
 
-async function send(res: http.ServerResponse, response: Response): Promise<void> {
-  res.writeHead(response.status, [...response.headers.entries()].flat());
+async function send(res: http.ServerResponse, response: Response, extra: Record<string, string> = {}): Promise<void> {
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(extra)) headers.set(k, v);
+  res.writeHead(response.status, [...headers.entries()].flat());
   if (!response.body) {
     res.end();
     return;
@@ -74,8 +109,10 @@ export async function serve(): Promise<void> {
     return;
   }
   const { config } = loaded;
-  // The write token now lives in `config.write` only: no worker thread and no child inherits it.
+  // The write token and the OAuth secrets now live in `config` only: no worker thread and no child inherits them.
   delete process.env[WRITE_TOKEN_ENV];
+  delete process.env[OAUTH_CLIENT_SECRET_ENV];
+  delete process.env[OAUTH_SIGNING_KEY_ENV];
 
   const setup = await checkSetup();
   for (const status of [setup.renovate, setup.renovateConfigValidator]) {
@@ -117,6 +154,8 @@ export async function serve(): Promise<void> {
     maxRequestBodySize: SERVICE_BODY_MAX_BYTES,
   });
 
+  const oauth = config.oauth ? createOAuthServer(config.oauth) : undefined;
+
   const server = http.createServer(async (req, res) => {
     try {
       const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
@@ -124,12 +163,22 @@ export async function serve(): Promise<void> {
         res.writeHead(200, { "content-type": "text/plain" }).end("ok\n");
         return;
       }
-      if (pathname !== "/mcp") {
+      if (pathname !== "/mcp" && !oauth?.owns(pathname)) {
         res.writeHead(404, { "content-type": "text/plain" }).end("Not found\n");
         return;
       }
       const request = toWebRequest(req, res);
-      await send(res, refuse(request, config) ?? (await handler.fetch(request)));
+      const refused = refuse(request, pathname, config, oauth);
+      const cors = refused?.status === 403 ? {} : corsHeaders(request, pathname, config);
+      if (refused) {
+        await send(res, refused, cors);
+        return;
+      }
+      if (req.method === "OPTIONS") {
+        await send(res, new Response(null, { status: 204 }), Object.keys(cors).length ? { ...cors, ...CORS_PREFLIGHT } : {});
+        return;
+      }
+      await send(res, oauth?.owns(pathname) ? await oauth.handle(request, pathname) : await handler.fetch(request), cors);
     } catch (err) {
       if (res.headersSent) {
         res.destroy();

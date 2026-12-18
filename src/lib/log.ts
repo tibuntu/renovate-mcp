@@ -36,3 +36,9 @@ export function logPullRequest(
 ): void {
   process.stderr.write(`${PREFIX} pull_request action=${action} repo=${repo} branch=${branch} commit=${commit} url=${url ?? "-"}\n`);
 }
+
+/** Service mode with OAuth: one line per sign-in outcome. `who` and `detail` are flattened to one printable line. */
+export function logOAuth(event: "sign_in" | "sign_in_refused" | "sign_in_failed", who: string, detail?: string): void {
+  const flat = (s: string) => s.replace(/[^\x21-\x7e]+/g, "_").slice(0, 200);
+  process.stderr.write(`${PREFIX} oauth event=${event} user=${flat(who) || "-"}${detail ? ` detail=${JSON.stringify(detail.slice(0, 300))}` : ""}\n`);
+}

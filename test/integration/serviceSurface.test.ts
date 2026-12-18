@@ -79,6 +79,7 @@ describe("service surface", () => {
       cloneHost: "github.com",
       allowlistSet: true,
       authRequired: false,
+      oauth: null,
       git: { found: true, version: "2.99.0" },
       renovate: { found: true },
       renovateConfigValidator: { found: true },

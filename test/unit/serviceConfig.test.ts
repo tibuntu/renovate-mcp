@@ -4,7 +4,9 @@ import {
   cloneBaseUrl,
   createLimiter,
   loadServiceConfig,
+  redirectUriAllowed,
   repoAllowed,
+  userAllowed,
 } from "../../src/lib/serviceConfig.js";
 
 const base = { RENOVATE_PLATFORM: "github", RENOVATE_MCP_AUTH_TOKEN: "s3cret" };
@@ -192,6 +194,114 @@ describe("serviceConfig", () => {
   ])("cloneBaseUrl(%s, %s) is %s", (p, e, want) =>
     expect(cloneBaseUrl(p as HostedPlatform, e)).toBe(want),
   );
+
+  describe("oauth", () => {
+    const KEY = "k".repeat(32);
+    const oidc = {
+      RENOVATE_PLATFORM: "gitlab",
+      RENOVATE_MCP_OAUTH_PROVIDER: "oidc",
+      RENOVATE_MCP_PUBLIC_URL: "https://mcp.example.com/",
+      RENOVATE_MCP_OAUTH_ISSUER: "https://idp.example.com/realms/eng",
+      RENOVATE_MCP_OAUTH_CLIENT_ID: "renovate-mcp",
+      RENOVATE_MCP_OAUTH_CLIENT_SECRET: "s3cret-client",
+      RENOVATE_MCP_OAUTH_SIGNING_KEY: KEY,
+      RENOVATE_MCP_OAUTH_ALLOWED_USERS: '["*@acme.example"]',
+      RENOVATE_MCP_OAUTH_REDIRECT_URIS: '["https://claude.ai/api/mcp/auth_callback"]',
+    };
+
+    it("is absent without a provider, and stands in for the bearer token with one", () => {
+      const plain = loadServiceConfig(base);
+      expect(plain.ok && plain.config.oauth).toBeUndefined();
+      const res = loadServiceConfig(oidc);
+      expect(res).toEqual({
+        ok: true,
+        config: expect.objectContaining({
+          oauth: {
+            publicUrl: "https://mcp.example.com",
+            provider: { kind: "oidc", issuer: "https://idp.example.com/realms/eng" },
+            clientId: "renovate-mcp",
+            clientSecret: "s3cret-client",
+            signingKey: KEY,
+            allowedUsers: ["*@acme.example"],
+            redirectUris: ["https://claude.ai/api/mcp/auth_callback"],
+          },
+        }),
+      });
+      if (res.ok) expect(res.config.authToken).toBeUndefined();
+    });
+
+    it("derives the GitHub endpoints from the home platform", () => {
+      const res = loadServiceConfig({
+        ...oidc,
+        RENOVATE_PLATFORM: "github",
+        RENOVATE_ENDPOINT: "https://ghe.example.com/api/v3/",
+        RENOVATE_MCP_OAUTH_PROVIDER: "github",
+        RENOVATE_MCP_OAUTH_ISSUER: undefined,
+      });
+      expect(res).toMatchObject({
+        ok: true,
+        config: {
+          oauth: {
+            provider: {
+              kind: "github",
+              authorizeUrl: "https://ghe.example.com/login/oauth/authorize",
+              tokenUrl: "https://ghe.example.com/login/oauth/access_token",
+              userUrl: "https://ghe.example.com/api/v3/user",
+            },
+          },
+        },
+      });
+    });
+
+    it.each([
+      [{ RENOVATE_MCP_OAUTH_PROVIDER: "saml" }, "RENOVATE_MCP_OAUTH_PROVIDER"],
+      [{ RENOVATE_MCP_ALLOW_UNAUTHENTICATED: "true" }, "RENOVATE_MCP_ALLOW_UNAUTHENTICATED"],
+      [{ RENOVATE_MCP_OAUTH_PROVIDER: "github" }, "RENOVATE_PLATFORM=github"],
+      [{ RENOVATE_MCP_PUBLIC_URL: undefined }, "RENOVATE_MCP_PUBLIC_URL"],
+      [{ RENOVATE_MCP_PUBLIC_URL: "http://mcp.example.com" }, "RENOVATE_MCP_PUBLIC_URL"],
+      [{ RENOVATE_MCP_PUBLIC_URL: "https://mcp.example.com/renovate" }, "RENOVATE_MCP_PUBLIC_URL"],
+      [{ RENOVATE_MCP_OAUTH_ISSUER: undefined }, "RENOVATE_MCP_OAUTH_ISSUER"],
+      [{ RENOVATE_MCP_OAUTH_ISSUER: "http://idp.example.com" }, "RENOVATE_MCP_OAUTH_ISSUER"],
+      [{ RENOVATE_MCP_OAUTH_CLIENT_ID: " " }, "RENOVATE_MCP_OAUTH_CLIENT_ID"],
+      [{ RENOVATE_MCP_OAUTH_CLIENT_SECRET: undefined }, "RENOVATE_MCP_OAUTH_CLIENT_SECRET"],
+      [{ RENOVATE_MCP_OAUTH_SIGNING_KEY: "short" }, "RENOVATE_MCP_OAUTH_SIGNING_KEY"],
+      [{ RENOVATE_MCP_OAUTH_CLIENT_SECRET: KEY }, "RENOVATE_MCP_OAUTH_SIGNING_KEY"],
+      [{ RENOVATE_MCP_AUTH_TOKEN: KEY }, "RENOVATE_MCP_OAUTH_SIGNING_KEY"],
+      [{ RENOVATE_MCP_OAUTH_ALLOWED_USERS: undefined }, "RENOVATE_MCP_OAUTH_ALLOWED_USERS"],
+      [{ RENOVATE_MCP_OAUTH_ALLOWED_USERS: "[]" }, "RENOVATE_MCP_OAUTH_ALLOWED_USERS"],
+      [{ RENOVATE_MCP_OAUTH_REDIRECT_URIS: "[]" }, "RENOVATE_MCP_OAUTH_REDIRECT_URIS"],
+      [{ RENOVATE_MCP_OAUTH_REDIRECT_URIS: '["http://claude.ai/cb"]' }, "RENOVATE_MCP_OAUTH_REDIRECT_URIS"],
+      [{ RENOVATE_MCP_OAUTH_REDIRECT_URIS: '["https://claude.ai/cb#x"]' }, "RENOVATE_MCP_OAUTH_REDIRECT_URIS"],
+    ])("refuses %j naming %s", (patch, name) => {
+      const res = loadServiceConfig({ ...oidc, ...patch });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toContain(name);
+        for (const secret of ["s3cret-client", KEY]) expect(res.error).not.toContain(secret);
+      }
+    });
+
+    it.each([
+      [["https://claude.ai/api/mcp/auth_callback"], "https://claude.ai/api/mcp/auth_callback", true],
+      [["https://claude.ai/api/mcp/auth_callback"], "https://claude.ai/api/mcp/auth_callback/", false],
+      [["https://claude.ai/api/mcp/auth_callback"], "https://claude.ai:8443/api/mcp/auth_callback", false],
+      [["https://claude.ai/api/mcp/auth_callback"], "https://evil.example/api/mcp/auth_callback", false],
+      [["http://127.0.0.1/callback"], "http://127.0.0.1:53682/callback", true],
+      [["http://localhost/callback"], "http://localhost:3000/callback", true],
+      [["http://localhost/callback"], "http://localhost:3000/other", false],
+      [["http://localhost/callback"], "http://localhost.evil.example:3000/callback", false],
+      [["https://claude.ai/cb"], "https://claude.ai/cb#frag", false],
+      [["https://claude.ai/cb"], "javascript:alert(1)", false],
+    ])("redirectUriAllowed(%j, %s) is %s", (list, uri, want) => expect(redirectUriAllowed(list, uri)).toBe(want));
+
+    it.each([
+      [["*@acme.example"], ["sub-1", "dev@acme.example"], true],
+      [["*@acme.example"], ["sub-1", "dev@evil.example"], false],
+      [["octocat"], ["OctoCat"], true],
+      [["**"], ["anyone"], true],
+      [["sub-1"], ["sub-1"], true],
+    ])("userAllowed(%j, %j) is %s", (list, names, want) => expect(userAllowed(list, names)).toBe(want));
+  });
 
   it("limiter hands out max slots and frees them", () => {
     const l = createLimiter(2);
