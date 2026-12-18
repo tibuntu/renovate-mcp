@@ -8,7 +8,7 @@ A platform team deploys the service once. People who want to design a Renovate c
 
 - Same binary, same tools. `renovate-mcp` with no argument is stdio, unchanged. `renovate-mcp serve` is service mode. It is an argument and not a variable so that a stray variable in an existing stdio client config cannot change the security posture.
 - Read-only by default. `write_config` is not offered; the assistant hands the validated config to the user, who commits it. With a second, write-scoped token the service can instead open a pull request with the config: see [Pull requests](#pull-requests-optional).
-- Local-only `dry_run`: Renovate always runs with `--platform=local` on the fetched copy of `repo`. Remote-platform dry runs are not available.
+- Local-only `dry_run`: Renovate always runs with `--platform=local` on the fetched copy of `repo`. Remote-platform dry runs are not offered ([ADR-0013](adrs/0013-no-remote-dry-runs-in-service-mode.md)).
 - One home platform. `repo` always names a repository on the platform set by `RENOVATE_PLATFORM` (at `RENOVATE_ENDPOINT` for a self-hosted one).
 - Stateless. No sessions, no caching of repositories, no stored reports. Replicas need no sticky routing.
 
@@ -24,7 +24,7 @@ Read this before pointing the service at anything.
   - what Renovate reaches through a repository's own config: a config can extend a preset in another repository or look up releases of another repository, and Renovate attaches the host's token to those requests. That is how Renovate behaves on any shared bot.
 
   So treat the allowlist as a second line, not the first.
-- **`dry_run` stops at lookup.** The run is always `--platform=local`, where Renovate caps any dry run at `lookup`: no branch processing, artifact updates or `postUpgradeTasks` run, so no package-manager tooling runs on the fetched content. What remains is extraction plus lookups, and those lookups reach the registries the repository's config names, with the shared tokens Renovate binds to those hosts. Another reason the token has to be read-only and minimally scoped, and egress restricted.
+- **`dry_run` stops at lookup.** The run is always `--platform=local`, where Renovate caps any dry run at `lookup`: no branch processing, artifact updates or `postUpgradeTasks` run, so no package-manager tooling runs on the fetched content. What remains is extraction plus lookups, and those lookups reach the registries the repository's config names, with the shared tokens Renovate binds to those hosts. Another reason the token has to be read-only and minimally scoped, and egress restricted. A run against the home platform would lift that cap and execute repository content next to the service's credentials, so there is none ([ADR-0013](adrs/0013-no-remote-dry-runs-in-service-mode.md)). Branch verdicts (`pending`, `needs-approval`, …) come from a report made elsewhere, passed inline: see [Tools — Service mode](tools.md#service-mode).
 - **A config can make Renovate fetch arbitrary registry URLs** from inside the service. Restrict egress with a NetworkPolicy or a proxy.
 - **Fail closed.** The service refuses to start without either `RENOVATE_MCP_AUTH_TOKEN` or an explicit `RENOVATE_MCP_ALLOW_UNAUTHENTICATED=true`, and an unset or empty `RENOVATE_MCP_ALLOWED_REPOS` allows no repository at all.
 - **No input names a server path, carries a credential or chooses a host.** The service-mode tool schemas have no `repoPath`, `token`, `hostRules`, `platform`, `endpoint` or file-path inputs, and a guard test enforces it. Tool results contain no server path.
