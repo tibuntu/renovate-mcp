@@ -1,6 +1,6 @@
 {
   "name": "renovate-mcp",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "MCP server for designing Renovate configurations interactively.",
   "mcpName": "io.github.tibuntu/renovate-mcp",
   "type": "module",

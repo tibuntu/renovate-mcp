@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.1.1](https://github.com/tibuntu/renovate-mcp/compare/v3.1.0...v3.1.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** update dependency modelcontextprotocol/registry to v1.8.38 ([ce2bab1](https://github.com/tibuntu/renovate-mcp/commit/ce2bab194c5ab87530ec6ee08d01b00df4c468c6))
+* **deps:** update node.js to b8ef318 ([60eb0a5](https://github.com/tibuntu/renovate-mcp/commit/60eb0a5daf80aafb207968d294afaeb3ee065b73))
+
 ## [3.1.0](https://github.com/tibuntu/renovate-mcp/compare/v3.0.2...v3.1.0) (2026-12-18)
 
 This release builds out **the shared service**. With a second token it **opens a pull request from `write_config`**, so a session can end in a change you review instead of a config you copy by hand. **Hosted chat connectors can sign in through OAuth**, **large `dry_run` reports are narrowed instead of lost**, and `check_setup` can **check whether the service's token can read a repository**. The new service features are opt-in, except that an oversized report is now narrowed; see the upgrade note. Over stdio, `dry_run` gains two inputs to narrow its report, and nothing else changes.
