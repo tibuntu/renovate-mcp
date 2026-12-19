@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM --platform=$BUILDPLATFORM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS pack
+FROM --platform=$BUILDPLATFORM node:24.24.0-bookworm-slim@sha256:b8ef318092bacd1c39b6c63bd42e4b517f26858d5103f88c9f91bd05a5c7745a AS pack
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -10,7 +10,7 @@ RUN npm pack
 # architecture. The tarball carries no lockfile, so `npm ci` against the repo's
 # package-lock.json pins every transitive dependency (and fails if the lock and
 # the packed package.json disagree).
-FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS deps
+FROM node:24.24.0-bookworm-slim@sha256:b8ef318092bacd1c39b6c63bd42e4b517f26858d5103f88c9f91bd05a5c7745a AS deps
 COPY --from=pack /src/renovate-mcp-*.tgz /tmp/
 RUN mkdir -p /usr/local/lib/node_modules/renovate-mcp \
  && tar -xzf /tmp/renovate-mcp-*.tgz --strip-components=1 -C /usr/local/lib/node_modules/renovate-mcp
@@ -21,7 +21,7 @@ WORKDIR /usr/local/lib/node_modules/renovate-mcp
 # warning for the other packages (protobufjs, ...) is harmless.
 RUN npm ci --omit=dev && npm cache clean --force
 
-FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+FROM node:24.24.0-bookworm-slim@sha256:b8ef318092bacd1c39b6c63bd42e4b517f26858d5103f88c9f91bd05a5c7745a
 LABEL org.opencontainers.image.source="https://github.com/tibuntu/renovate-mcp" \
       org.opencontainers.image.licenses="MIT"
 RUN apt-get update \
