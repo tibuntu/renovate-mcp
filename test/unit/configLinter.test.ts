@@ -1627,6 +1627,75 @@ describe("deprecated-key inside packageRules (PackageRulesMigration keys)", () =
   });
 });
 
+describe("deprecated-key inside object options (DEPRECATED_NESTED_KEYS)", () => {
+  const deprecated = (config: unknown) =>
+    lintConfig(config).filter((f) => f.ruleId === "deprecated-key");
+
+  it("flags a renamed toolSettings key at the top level and in packageRules", () => {
+    const findings = deprecated({
+      toolSettings: { pnpmMinimumReleaseAgeExcludeSecurityUpdates: true },
+      packageRules: [
+        { matchManagers: ["npm"], toolSettings: { pnpmMinimumReleaseAgeExcludeSecurityUpdates: false } },
+      ],
+    });
+    expect(findings.map((f) => [f.path, f.suggestion])).toEqual([
+      [
+        "toolSettings.pnpmMinimumReleaseAgeExcludeSecurityUpdates",
+        "minimumReleaseAgeExcludeSecurityUpdates",
+      ],
+      [
+        "packageRules[0].toolSettings.pnpmMinimumReleaseAgeExcludeSecurityUpdates",
+        "minimumReleaseAgeExcludeSecurityUpdates",
+      ],
+    ]);
+    expect(findings[0]!.message).toContain("renames it to 'minimumReleaseAgeExcludeSecurityUpdates'");
+  });
+
+  it("does not flag the current key or the old key outside its object", () => {
+    expect(
+      deprecated({
+        toolSettings: { minimumReleaseAgeExcludeSecurityUpdates: true },
+        pnpmMinimumReleaseAgeExcludeSecurityUpdates: true,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("global-only-option", () => {
+  const globalOnly = (config: unknown) =>
+    lintConfig(config).filter((f) => f.ruleId === "global-only-option");
+
+  it("flags global-only options at the top level and in rule entries", () => {
+    const findings = globalOnly({
+      allowedUnsafeExecutions: ["mavenWrapper"],
+      urlReplacements: [{ matchUrlPrefix: "https://a/", replaceUrlPrefix: "https://b/" }],
+      packageRules: [{ matchPackageNames: ["x"], allowedCommands: ["^echo"] }],
+    });
+    expect(findings.map((f) => [f.path, f.severity])).toEqual([
+      ["allowedUnsafeExecutions", "warn"],
+      ["urlReplacements", "warn"],
+      ["packageRules[0].allowedCommands", "warn"],
+    ]);
+    expect(findings[0]!.message).toContain("global-only option");
+    expect(findings[0]!.message).not.toContain("inherited config");
+  });
+
+  it("skips hostRules credentials like Renovate, and notes inherited-config support", () => {
+    const findings = globalOnly({
+      hostRules: [{ matchHost: "example.com", token: "{{ secrets.T }}", username: "u", password: "p", allowInternal: true }],
+      onboardingConfig: {},
+    });
+    expect(findings.map((f) => f.path)).toEqual(["onboardingConfig", "hostRules[0].allowInternal"]);
+    for (const f of findings) expect(f.message).toContain("inherited config");
+  });
+
+  it("does not flag repository options", () => {
+    expect(
+      globalOnly({ extends: ["config:recommended"], timezone: "Europe/Berlin", minimumReleaseAge: "3 days" }),
+    ).toEqual([]);
+  });
+});
+
 describe("lintConfigWithRenovate (worker-backed checks, ADR-0011)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();

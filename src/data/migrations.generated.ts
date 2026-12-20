@@ -348,3 +348,21 @@ export const DEPRECATED_PACKAGE_RULE_KEYS: readonly DeprecatedKeyEntry[] = Objec
     "newKey": "matchUpdateTypes"
   }
 ]);
+
+export interface DeprecatedNestedKeyEntry extends DeprecatedKeyEntry {
+  /** Object-valued option the key sits in, e.g. `toolSettings`. */
+  readonly parent: string;
+}
+
+/**
+ * Keys Renovate's migrations rewrite inside an object-valued option, found by
+ * probing every object option: plain renames carry `newKey` (the new key
+ * inside the same `parent`), other rewrites omit it.
+ */
+export const DEPRECATED_NESTED_KEYS: readonly DeprecatedNestedKeyEntry[] = Object.freeze([
+  {
+    "parent": "toolSettings",
+    "oldKey": "pnpmMinimumReleaseAgeExcludeSecurityUpdates",
+    "newKey": "minimumReleaseAgeExcludeSecurityUpdates"
+  }
+]);

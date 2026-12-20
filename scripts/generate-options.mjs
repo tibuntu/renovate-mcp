@@ -36,6 +36,7 @@ const ALLOWED_KEYS = [
   "default",
   "allowedValues",
   "globalOnly",
+  "inheritConfigSupport",
   "supportedManagers",
   "supportedPlatforms",
   "experimental",
@@ -69,6 +70,7 @@ export interface GeneratedOption {
   default?: unknown;
   allowedValues?: readonly unknown[];
   globalOnly?: boolean;
+  inheritConfigSupport?: boolean;
   supportedManagers?: readonly string[];
   supportedPlatforms?: readonly string[];
   experimental?: boolean;
