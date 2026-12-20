@@ -5,9 +5,9 @@ metadata:
   labels:
     app.kubernetes.io/name: renovate-mcp
     app.kubernetes.io/instance: renovate-mcp
-    app.kubernetes.io/version: "3.1.0"
+    app.kubernetes.io/version: "3.2.0"
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: "renovate-mcp-1.1.1"
+    helm.sh/chart: "renovate-mcp-1.1.2"
 spec:
   replicas: 1
   selector:
@@ -32,7 +32,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: renovate-mcp
-          image: "ghcr.io/tibuntu/renovate-mcp:3.1.0"
+          image: "ghcr.io/tibuntu/renovate-mcp:3.2.0"
           imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2
+
+- Deploy renovate-mcp 3.2.0 by default.
+
 ## 1.1.1
 
 - Deploy renovate-mcp 3.1.0 by default.
