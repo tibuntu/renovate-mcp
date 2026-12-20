@@ -9,9 +9,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "../..");
 const FIXTURE_ROOT = path.join(PROJECT_ROOT, "test/fixtures/jsonata");
 
-// Oracle: Renovate's own extractPackageFile. The module re-exports the
-// `extractPackageFile` member under the `jsonata_exports` namespace (see
-// `node_modules/renovate/dist/modules/manager/custom/jsonata/index.js`).
+// Oracle: Renovate's own extractPackageFile, a named export of
+// `node_modules/renovate/dist/modules/manager/custom/jsonata/index.js`
+// (older Renovate builds wrapped it in a `jsonata_exports` namespace).
 // Importing `renovate` is allowed in `test/` per CLAUDE.md (the rule scopes
 // to `src/`, where it would couple our runtime to Renovate's library API).
 type ExtractPackageFile = (
@@ -23,17 +23,16 @@ type ExtractPackageFile = (
 async function loadOracle(): Promise<ExtractPackageFile> {
   const mod = await import(
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore — runtime import; renovate ships .d.ts but the namespace
-    // export shape (`jsonata_exports`) is not surfaced in its public types.
+    // @ts-ignore — runtime import of an internal dist module.
     "renovate/dist/modules/manager/custom/jsonata/index.js"
   );
-  const ns = (mod as { jsonata_exports?: { extractPackageFile?: ExtractPackageFile } }).jsonata_exports;
-  if (!ns?.extractPackageFile) {
+  const extract = (mod as { extractPackageFile?: ExtractPackageFile }).extractPackageFile;
+  if (typeof extract !== "function") {
     throw new Error(
-      "renovate/dist/modules/manager/custom/jsonata/index.js does not expose jsonata_exports.extractPackageFile — Renovate's internal layout changed; update the parity test loader.",
+      "renovate/dist/modules/manager/custom/jsonata/index.js does not export extractPackageFile — Renovate's internal layout changed; update the parity test loader.",
     );
   }
-  return ns.extractPackageFile;
+  return extract;
 }
 
 // Dep-shape key set we emit. Renovate may carry extra metadata (managerData,
@@ -267,7 +266,7 @@ describe("customManagerPreview jsonata parity against Renovate's extractPackageF
 
   it("oracle import sanity: extractPackageFile is callable", async () => {
     // Belt-and-braces: if Renovate's internal layout changes (e.g. the
-    // `jsonata_exports` namespace shape goes away), the loader throws and
+    // named export moves or is renamed), the loader throws and
     // every parity test fails with a clear "renovate internal layout"
     // message. This standalone assertion makes that mode obvious.
     expect(typeof oracle).toBe("function");
