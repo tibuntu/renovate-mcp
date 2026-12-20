@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.2.0](https://github.com/tibuntu/renovate-mcp/compare/v3.1.0...v3.2.0) (2026-12-20)
+
+
+### Features
+
+* **lint_config:** flag nested deprecated keys and global-only options ([31bf89b](https://github.com/tibuntu/renovate-mcp/commit/31bf89be143305044958c8fd777642c967783949))
+
+
+### Bug Fixes
+
+* **deps:** update dependency modelcontextprotocol/registry to v1.8.38 ([ce2bab1](https://github.com/tibuntu/renovate-mcp/commit/ce2bab194c5ab87530ec6ee08d01b00df4c468c6))
+* **deps:** update dependency modelcontextprotocol/registry to v1.8.41 ([eca6189](https://github.com/tibuntu/renovate-mcp/commit/eca6189135fd6ea1342bb169e6e417f425f3da2b))
+* **deps:** update node.js to 57701ab ([645bd30](https://github.com/tibuntu/renovate-mcp/commit/645bd308f4cc66ebb95c6894671306363c643422))
+* **deps:** update node.js to b8ef318 ([60eb0a5](https://github.com/tibuntu/renovate-mcp/commit/60eb0a5daf80aafb207968d294afaeb3ee065b73))
+* **deps:** update renovate to v45.44.5 and follow its jsonata export change ([b36da49](https://github.com/tibuntu/renovate-mcp/commit/b36da496672f551e5be0ee373fc8e9fee33556ef))
+
 ## [3.1.0](https://github.com/tibuntu/renovate-mcp/compare/v3.0.2...v3.1.0) (2026-12-18)
 
 This release builds out **the shared service**. With a second token it **opens a pull request from `write_config`**, so a session can end in a change you review instead of a config you copy by hand. **Hosted chat connectors can sign in through OAuth**, **large `dry_run` reports are narrowed instead of lost**, and `check_setup` can **check whether the service's token can read a repository**. The new service features are opt-in, except that an oversized report is now narrowed; see the upgrade note. Over stdio, `dry_run` gains two inputs to narrow its report, and nothing else changes.
