@@ -8,6 +8,7 @@ export interface GeneratedOption {
   default?: unknown;
   allowedValues?: readonly unknown[];
   globalOnly?: boolean;
+  inheritConfigSupport?: boolean;
   supportedManagers?: readonly string[];
   supportedPlatforms?: readonly string[];
   experimental?: boolean;
@@ -131,6 +132,7 @@ export const OPTIONS: Record<string, GeneratedOption> = {
     "description": "Whether requests to this host may reach internal addresses when `internalHostAccess=block`. Only honored from the self-hosted administrator's own configuration, or from inherited config when `inheritConfigTrusted=true`.",
     "type": "boolean",
     "globalOnly": true,
+    "inheritConfigSupport": true,
     "parents": [
       "hostRules"
     ],
@@ -570,6 +572,7 @@ export const OPTIONS: Record<string, GeneratedOption> = {
     "type": "boolean",
     "default": false,
     "globalOnly": true,
+    "inheritConfigSupport": true,
     "supportedPlatforms": [
       "bitbucket"
     ]
@@ -1038,7 +1041,8 @@ export const OPTIONS: Record<string, GeneratedOption> = {
     "type": "array",
     "subType": "string",
     "default": null,
-    "globalOnly": true
+    "globalOnly": true,
+    "inheritConfigSupport": true
   },
   "configMigration": {
     "description": "Enable this to get config migration PRs when needed.",
@@ -1052,7 +1056,8 @@ export const OPTIONS: Record<string, GeneratedOption> = {
     "description": "If enabled, config validation errors will be reported as errors instead of warnings, and Renovate will exit with a non-zero exit code.",
     "type": "boolean",
     "default": false,
-    "globalOnly": true
+    "globalOnly": true,
+    "inheritConfigSupport": true
   },
   "configWarningReuseIssue": {
     "description": "Set this to `true` to make Renovate reuse/reopen an existing closed Config Warning issue, instead of opening a new one each time.",
@@ -3537,6 +3542,7 @@ export const OPTIONS: Record<string, GeneratedOption> = {
     "description": "Require a Configuration PR first.",
     "type": "boolean",
     "globalOnly": true,
+    "inheritConfigSupport": true,
     "stage": "repository"
   },
   "onboardingAutoCloseAge": {
@@ -3544,6 +3550,7 @@ export const OPTIONS: Record<string, GeneratedOption> = {
     "type": "integer",
     "default": null,
     "globalOnly": true,
+    "inheritConfigSupport": true,
     "cli": false
   },
   "onboardingBranch": {
@@ -3551,6 +3558,7 @@ export const OPTIONS: Record<string, GeneratedOption> = {
     "type": "string",
     "default": "renovate/configure",
     "globalOnly": true,
+    "inheritConfigSupport": true,
     "cli": false
   },
   "onboardingCommitMessage": {
@@ -3558,6 +3566,7 @@ export const OPTIONS: Record<string, GeneratedOption> = {
     "type": "string",
     "default": null,
     "globalOnly": true,
+    "inheritConfigSupport": true,
     "cli": false
   },
   "onboardingConfig": {
@@ -3570,6 +3579,7 @@ export const OPTIONS: Record<string, GeneratedOption> = {
       ]
     },
     "globalOnly": true,
+    "inheritConfigSupport": true,
     "stage": "repository"
   },
   "onboardingConfigFileName": {
@@ -3577,6 +3587,7 @@ export const OPTIONS: Record<string, GeneratedOption> = {
     "type": "string",
     "default": "renovate.json",
     "globalOnly": true,
+    "inheritConfigSupport": true,
     "cli": false
   },
   "onboardingNoDeps": {
@@ -3588,13 +3599,15 @@ export const OPTIONS: Record<string, GeneratedOption> = {
       "enabled",
       "disabled"
     ],
-    "globalOnly": true
+    "globalOnly": true,
+    "inheritConfigSupport": true
   },
   "onboardingPrTitle": {
     "description": "Change this value to override the default onboarding PR title.",
     "type": "string",
     "default": "Configure Renovate",
     "globalOnly": true,
+    "inheritConfigSupport": true,
     "cli": false
   },
   "onboardingRebaseCheckbox": {
@@ -4567,6 +4580,7 @@ export const OPTIONS: Record<string, GeneratedOption> = {
       "ignored"
     ],
     "globalOnly": true,
+    "inheritConfigSupport": true,
     "stage": "repository"
   },
   "respectLatest": {

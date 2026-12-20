@@ -5,9 +5,11 @@ import {
 } from "../data/datasources.generated.js";
 import {
   DEPRECATED_KEYS,
+  DEPRECATED_NESTED_KEYS,
   DEPRECATED_PACKAGE_RULE_KEYS,
   type DeprecatedKeyEntry,
 } from "../data/migrations.generated.js";
+import { OPTIONS } from "../data/options.generated.js";
 import { runLintChecks } from "./lintWorker.js";
 import { isRecord } from "./util.js";
 
@@ -29,6 +31,7 @@ export const LINT_RULE_IDS = [
   "schedule-without-timezone",
   "package-rule-labels-overrides",
   "release-age-without-timestamp",
+  "global-only-option",
 ] as const;
 export type LintRuleId = (typeof LINT_RULE_IDS)[number];
 
@@ -71,6 +74,20 @@ const DEPRECATED_RULE_KEY_LOOKUP: ReadonlyMap<string, DeprecatedKeyEntry> = new 
 );
 
 const DEPRECATED_KEY_CONTAINERS = ["packageRules", "hostRules", "customManagers"] as const;
+
+/** Pushes a finding for each deprecated key inside an object option of `obj`. */
+function checkNestedDeprecatedKeys(
+  obj: Record<string, unknown>,
+  prefix: string,
+  findings: LintFinding[],
+): void {
+  for (const entry of DEPRECATED_NESTED_KEYS) {
+    const inner = obj[entry.parent];
+    if (isRecord(inner) && Object.hasOwn(inner, entry.oldKey)) {
+      findings.push(makeDeprecatedKeyFinding(entry, `${prefix}${entry.parent}.${entry.oldKey}`));
+    }
+  }
+}
 
 // Schedule-validation heuristic: the offline fallback only. `lint_config`
 // validates every schedule with Renovate's own `hasValidSchedule` in the lint
@@ -240,6 +257,7 @@ function lintOffline(config: unknown): { findings: LintFinding[]; targets: LintT
   checkScheduleWithoutTimezone(config, findings);
   checkPackageRuleLabelsOverrides(config, findings);
   checkReleaseAgeWithoutTimestamp(config, findings);
+  checkGlobalOnlyOptions(config, findings);
   return { findings, targets };
 }
 
@@ -679,6 +697,7 @@ function checkDeprecatedKeys(config: unknown, findings: LintFinding[]): void {
     const entry = DEPRECATED_KEY_LOOKUP.get(key);
     if (entry) findings.push(makeDeprecatedKeyFinding(entry, key));
   }
+  checkNestedDeprecatedKeys(config, "", findings);
 
   // ponytail: Renovate's only value-shape deprecation on a kept key; hand-checked
   // here because the migrations snapshot is key-based. Mirrors toObject() in
@@ -708,6 +727,52 @@ function checkDeprecatedKeys(config: unknown, findings: LintFinding[]): void {
         if (entry) {
           findings.push(makeDeprecatedKeyFinding(entry, `${container}[${i}].${key}`));
         }
+      }
+      checkNestedDeprecatedKeys(item, `${container}[${i}].`, findings);
+    });
+  }
+}
+
+// Mirrors Renovate's repo-config validation: a global-only option in a
+// repository config is reported and not applied. Renovate exempts credentials
+// inside hostRules (`isFalseGlobal`) and, in an organization's inherited
+// config, options flagged `inheritConfigSupport`; the linter can't tell an
+// inherited config from a repo config, so those get a note instead.
+const HOST_RULE_CREDENTIALS = new Set<string>(["token", "username", "password"]);
+
+function isGlobalOnly(key: string): boolean {
+  return Object.hasOwn(OPTIONS, key) && OPTIONS[key]!.globalOnly === true;
+}
+
+function makeGlobalOnlyFinding(key: string, path: string): LintFinding {
+  const inherit = OPTIONS[key]!.inheritConfigSupport
+    ? ` It is allowed in an organization's inherited config (\`inheritConfigFileName\`); ignore this finding there.`
+    : "";
+  return {
+    ruleId: "global-only-option",
+    severity: "warn",
+    path,
+    value: key,
+    message:
+      `'${key}' is a global-only option: Renovate's validator rejects it in a repository config; Renovate reads it from the self-hosted configuration.` +
+      inherit,
+    suggestion: "Move it to the self-hosted (global) configuration, or remove it.",
+  };
+}
+
+function checkGlobalOnlyOptions(config: unknown, findings: LintFinding[]): void {
+  if (!isRecord(config)) return;
+  for (const key of Object.keys(config)) {
+    if (isGlobalOnly(key)) findings.push(makeGlobalOnlyFinding(key, key));
+  }
+  for (const container of DEPRECATED_KEY_CONTAINERS) {
+    const arr = config[container];
+    if (!Array.isArray(arr)) continue;
+    arr.forEach((item, i) => {
+      if (!isRecord(item)) return;
+      for (const key of Object.keys(item)) {
+        if (container === "hostRules" && HOST_RULE_CREDENTIALS.has(key)) continue;
+        if (isGlobalOnly(key)) findings.push(makeGlobalOnlyFinding(key, `${container}[${i}].${key}`));
       }
     });
   }

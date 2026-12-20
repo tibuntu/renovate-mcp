@@ -28,10 +28,17 @@
  * it disappears. Candidates are every option name plus every identifier-like
  * string literal in the migration's own source, so a future deprecation is
  * picked up on regeneration without editing this script.
+ * A third list, `DEPRECATED_NESTED_KEYS`, holds keys Renovate rewrites inside
+ * an object-valued option (such as `toolSettings`), which neither list above
+ * sees. They are found the same way: every candidate key is placed inside
+ * every object option and kept when the migration takes it out. Candidates
+ * are every option name plus every identifier-like string literal in the
+ * custom migrations' sources.
  * lint_config flags every entry; migrate_config shows the replacement.
  */
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   generatedHeader,
@@ -118,6 +125,52 @@ if (!ruleKeys.has("matchPackagePatterns") || !ruleKeys.has("paths")) {
   throw new Error("packageRules probe found no matcher deprecations; did the migration move?");
 }
 
+// Keys inside object-valued options, by probing (see header). A migration
+// may check the value's type, so each key is tried with a few shapes.
+const customDir = path.dirname(createRequire(import.meta.url).resolve(PACKAGE_RULES_MIGRATION));
+const customSources = await Promise.all(
+  (await readdir(customDir))
+    .filter((f) => f.endsWith(".js"))
+    .map((f) => readFile(path.join(customDir, f), "utf8")),
+);
+const nestedCandidates = [
+  ...new Set([
+    ...getOptions().map((o) => o.name),
+    ...customSources.flatMap((src) => [...src.matchAll(/["']([a-z][A-Za-z]+)["']/g)].map((m) => m[1])),
+  ]),
+].sort();
+const objectOptions = getOptions()
+  .filter((o) => o.type === "object")
+  .map((o) => o.name)
+  .sort();
+const NESTED_PROBE_VALUES = [PROBE_VALUE, true, "x"];
+const nestedEntries = [];
+for (const parent of objectOptions) {
+  for (const key of nestedCandidates) {
+    for (const probe of NESTED_PROBE_VALUES) {
+      let out;
+      try {
+        out = MigrationsService.run({ [parent]: { [key]: probe } })[parent];
+      } catch {
+        continue;
+      }
+      if (!out || typeof out !== "object" || Array.isArray(out)) continue;
+      if (key in out) break; // kept as is: not deprecated
+      const added = Object.keys(out);
+      if (added.length > 1) {
+        throw new Error(`${parent} probe for ${key} produced ${JSON.stringify(out)}`);
+      }
+      const [target] = added;
+      nestedEntries.push(
+        target !== undefined && isDeepStrictEqual(out[target], probe)
+          ? { parent, oldKey: key, newKey: target }
+          : { parent, oldKey: key },
+      );
+      break;
+    }
+  }
+}
+
 // Follow rename chains (masterIssueTitle → dependencyDashboardTitle →
 // dependencyDashboard.title) so a finding never suggests another deprecated
 // key. A chain ending in a custom migration keeps no `newKey`.
@@ -167,10 +220,22 @@ export const DEPRECATED_KEYS: readonly DeprecatedKeyEntry[] = Object.freeze(${JS
  * \`newKey\`, folds into another matcher carry \`mergedInto\`.
  */
 export const DEPRECATED_PACKAGE_RULE_KEYS: readonly DeprecatedKeyEntry[] = Object.freeze(${JSON.stringify(ruleEntries, null, 2)});
+
+export interface DeprecatedNestedKeyEntry extends DeprecatedKeyEntry {
+  /** Object-valued option the key sits in, e.g. \`toolSettings\`. */
+  readonly parent: string;
+}
+
+/**
+ * Keys Renovate's migrations rewrite inside an object-valued option, found by
+ * probing every object option: plain renames carry \`newKey\` (the new key
+ * inside the same \`parent\`), other rewrites omit it.
+ */
+export const DEPRECATED_NESTED_KEYS: readonly DeprecatedNestedKeyEntry[] = Object.freeze(${JSON.stringify(nestedEntries, null, 2)});
 `;
 
 await writeGenerated(
   OUT_PATH,
   generatedHeader("migrations") + body,
-  `${entries.length} deprecated keys, ${ruleEntries.length} deprecated packageRules keys`,
+  `${entries.length} deprecated keys, ${ruleEntries.length} deprecated packageRules keys, ${nestedEntries.length} deprecated nested keys`,
 );
