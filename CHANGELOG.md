@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.2.2](https://github.com/tibuntu/renovate-mcp/compare/v3.2.1...v3.2.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** update dependency modelcontextprotocol/registry to v1.8.48 ([463ce59](https://github.com/tibuntu/renovate-mcp/commit/463ce595def1fd997e61cd122faaece413e7eb3c))
+
 ## [3.2.1](https://github.com/tibuntu/renovate-mcp/compare/v3.2.0...v3.2.1) (2026-12-27)
 
 
