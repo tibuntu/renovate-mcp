@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.2.3](https://github.com/tibuntu/renovate-mcp/compare/v3.2.2...v3.2.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** update dependency minimatch to v11.0.31 ([589ebdd](https://github.com/tibuntu/renovate-mcp/commit/589ebdda6316993456b29d0d7a9d38304a2ed36f))
+* **deps:** update dependency modelcontextprotocol/registry to v1.8.69 ([5566e1f](https://github.com/tibuntu/renovate-mcp/commit/5566e1f69a8c9a4bc6c6159cfb1fb2cb7f2e8bef))
+
 ## [3.2.2](https://github.com/tibuntu/renovate-mcp/compare/v3.2.1...v3.2.2) (2026-12-31)
 
 
